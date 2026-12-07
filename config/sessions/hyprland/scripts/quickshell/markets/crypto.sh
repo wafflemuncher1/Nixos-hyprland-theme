@@ -9,7 +9,7 @@
 # ---- settings ---------------------------------------------------------------
 # CoinGecko IDs, in the order you want them. The first BAR_COUNT show in the bar.
 # Find IDs at coingecko.com (it's the last part of the coin's URL).
-COINS="bitcoin,ethereum,solana,ripple,dogecoin,cardano,chainlink,litecoin"
+COINS="bitcoin,ethereum,solana,monero,ripple,dogecoin,cardano,chainlink,litecoin"
 CURRENCY="usd"
 COINS_TTL=60      # seconds between price refreshes
 GLOBAL_TTL=300    # seconds between global market refreshes
