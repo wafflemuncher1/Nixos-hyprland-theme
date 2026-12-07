@@ -17,6 +17,7 @@ in
 {
   imports = [
     ./hardware-configuration.nix
+    ./modules/sakura.nix   # Sakura: apps + settings come from sakura.json
     inputs.spicetify-nix.nixosModules.default
   ];
 
@@ -295,21 +296,9 @@ in
   # ──────────────────────────────────────────────────────────────────
   # PACKAGES
   # ──────────────────────────────────────────────────────────────────
+  # Your everyday APPS live in sakura.json now (add/remove them in Sakura
+  # settings or with `sakura apps add <name>`). This list is the system base.
   environment.systemPackages = with pkgs; [
-    # Apps
-    vscode
-    kitty
-    google-chrome
-    obsidian
-    discord
-    vesktop
-    libreoffice-qt
-    papers
-    qbittorrent
-    jetbrains.idea
-    mpv
-    tor-browser
-
     # Terminal tools
     git
     gh

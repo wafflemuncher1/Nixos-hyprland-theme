@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "host": "waffle",
+  "apps": [
+    "vscode",
+    "kitty",
+    "google-chrome",
+    "obsidian",
+    "discord",
+    "vesktop",
+    "libreoffice-qt",
+    "papers",
+    "qbittorrent",
+    "jetbrains.idea",
+    "mpv",
+    "tor-browser"
+  ],
+  "coins": [
+    "bitcoin",
+    "ethereum",
+    "solana",
+    "monero",
+    "ripple",
+    "dogecoin",
+    "cardano",
+    "chainlink",
+    "litecoin"
+  ]
+}

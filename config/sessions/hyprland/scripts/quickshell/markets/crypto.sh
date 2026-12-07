@@ -7,9 +7,17 @@
 # Results are cached so the bar and popup never hammer the API.
 
 # ---- settings ---------------------------------------------------------------
-# CoinGecko IDs, in the order you want them. The first BAR_COUNT show in the bar.
-# Find IDs at coingecko.com (it's the last part of the coin's URL).
-COINS="bitcoin,ethereum,solana,monero,ripple,dogecoin,cardano,chainlink,litecoin"
+# Your watchlist comes from sakura.json ("coins"), set it in Sakura settings
+# or with `sakura coins add <id>`. IDs are the last part of a coin's URL on
+# coingecko.com. This line is only the fallback if sakura.json can't be read.
+COINS="bitcoin,ethereum,solana"
+for _d in "${SAKURA_DIR:-}" "$(readlink -f /etc/nixos 2>/dev/null)" "$HOME/nixos"; do
+    if [ -n "$_d" ] && [ -f "$_d/sakura.json" ]; then
+        _c=$(jq -r '(.coins // []) | join(",")' "$_d/sakura.json" 2>/dev/null)
+        [ -n "$_c" ] && COINS="$_c"
+        break
+    fi
+done
 CURRENCY="usd"
 COINS_TTL=60      # seconds between price refreshes
 GLOBAL_TTL=300    # seconds between global market refreshes
