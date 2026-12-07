@@ -228,9 +228,19 @@ Variants {
             property int typeInIndex: 0
             property string dateStr: fullDateStr.substring(0, typeInIndex)
 
-            property string weatherIcon: ""
-            property string weatherTemp: "--°"
-            property string weatherHex: mocha.yellow
+            // crypto ticker (data from markets/crypto.sh)
+            property var cryptoCoins: []
+            property int barCoinCount: 3     // how many coins show in the bar
+
+            function fmtPrice(p) {
+                p = Number(p) || 0;
+                let d = p >= 1000 ? 0 : (p >= 1 ? 2 : 4);
+                return "$" + p.toLocaleString(Qt.locale("en_US"), 'f', d);
+            }
+            function fmtPct(c) {
+                c = Number(c) || 0;
+                return (c >= 0 ? "▲" : "▼") + Math.abs(c).toFixed(2) + "%";
+            }
 
             property bool vpnActive: false
             property string vpnIface: ""
@@ -537,24 +547,18 @@ Variants {
 
 
             Process {
-                id: weatherPoller
-                command: ["bash", "-c", `
-                    echo "$(~/.config/hypr/scripts/quickshell/calendar/weather.sh --current-icon)"
-                    echo "$(~/.config/hypr/scripts/quickshell/calendar/weather.sh --current-temp)"
-                    echo "$(~/.config/hypr/scripts/quickshell/calendar/weather.sh --current-hex)"
-                `]
+                id: cryptoPoller
+                command: ["bash", "-c", "~/.config/hypr/scripts/quickshell/markets/crypto.sh coins"]
                 stdout: StdioCollector {
                     onStreamFinished: {
-                        let lines = this.text.trim().split("\n");
-                        if (lines.length >= 3) {
-                            barWindow.weatherIcon = lines[0];
-                            barWindow.weatherTemp = lines[1];
-                            barWindow.weatherHex = lines[2] || mocha.yellow;
-                        }
+                        try {
+                            let d = JSON.parse(this.text);
+                            if (Array.isArray(d) && d.length > 0) barWindow.cryptoCoins = d;
+                        } catch (e) {}
                     }
                 }
             }
-            Timer { interval: 150000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { weatherPoller.running = false; weatherPoller.running = true; } }
+            Timer { interval: 60000; running: true; repeat: true; triggeredOnStart: true; onTriggered: { cryptoPoller.running = false; cryptoPoller.running = true; } }
 
             // ---- VPN ----
             Process {
@@ -580,7 +584,7 @@ Variants {
                 interval: 1000; running: true; repeat: true; triggeredOnStart: true
                 onTriggered: {
                     let d = new Date();
-                    barWindow.timeStr = Qt.formatDateTime(d, "HH:mm:ss");
+                    barWindow.timeStr = Qt.formatDateTime(d, "h:mm:ss AP");
                     barWindow.fullDateStr = Qt.formatDateTime(d, "dddd, MMMM dd");
                     if (barWindow.typeInIndex >= barWindow.fullDateStr.length) {
                         barWindow.typeInIndex = barWindow.fullDateStr.length;
@@ -1082,7 +1086,7 @@ Variants {
                     width: vpnLayout.implicitWidth + barWindow.s(28)
                     Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutExpo } }
 
-                    // sits right up against the right side of the time/weather box
+                    // sits right up against the right side of the time/crypto box
                     property real defaultX: centerBox.defaultX + centerBox.width + barWindow.s(4)
                     property real settingsX: centerBox.settingsX + centerBox.width + barWindow.s(4)
                     x: defaultX + (settingsX - defaultX) * barWindow.settingsSlideProgress
@@ -1197,36 +1201,68 @@ Variants {
                         id: centerMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle calendar"])
+                        onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle markets"])
                     }
 
                     RowLayout {
                         id: centerLayout
                         anchors.centerIn: parent
-                        spacing: barWindow.s(24)
+                        spacing: barWindow.s(18)
 
-                        ColumnLayout {
-                            spacing: -2
-                            Text { text: barWindow.timeStr; Layout.alignment: Qt.AlignLeft; font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(16); font.weight: Font.Black; color: mocha.blue }
-                            Text { text: barWindow.dateStr; Layout.alignment: Qt.AlignLeft; font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(11); font.weight: Font.Bold; color: mocha.subtext0 }
+                        Text {
+                            text: barWindow.timeStr
+                            Layout.alignment: Qt.AlignVCenter
+                            font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(17); font.weight: Font.Black
+                            color: mocha.blue
                         }
 
-                        RowLayout {
-                            spacing: barWindow.s(8)
-                            Text { 
-                                text: barWindow.weatherIcon; 
-                                Layout.alignment: Qt.AlignVCenter;
-                                font.family: "Iosevka Nerd Font"; 
-                                font.pixelSize: barWindow.s(24); 
-                                color: Qt.tint(barWindow.weatherHex, Qt.rgba(mocha.mauve.r, mocha.mauve.g, mocha.mauve.b, 0.4)) 
-                            }
-                            Text { 
-                                text: barWindow.weatherTemp; 
-                                Layout.alignment: Qt.AlignVCenter;
-                                font.family: "JetBrains Mono"; 
-                                font.pixelSize: barWindow.s(17); 
-                                font.weight: Font.Black; 
-                                color: mocha.peach 
+                        Rectangle {
+                            Layout.preferredWidth: 1; Layout.preferredHeight: barWindow.s(22)
+                            color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.12)
+                        }
+
+                        Text {
+                            visible: barWindow.cryptoCoins.length === 0
+                            text: "󰠓  loading markets…"
+                            font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(12); font.weight: Font.Bold
+                            color: mocha.subtext0
+                        }
+
+                        Repeater {
+                            model: barWindow.cryptoCoins.slice(0, barWindow.barCoinCount)
+                            delegate: ColumnLayout {
+                                id: tick
+                                required property var modelData
+                                property bool up: Number(modelData.ch24h) >= 0
+                                spacing: -2
+                                Layout.alignment: Qt.AlignVCenter
+
+                                RowLayout {
+                                    spacing: barWindow.s(6)
+                                    Text {
+                                        text: tick.modelData.symbol
+                                        font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(12); font.weight: Font.Black
+                                        color: mocha.subtext0
+                                    }
+                                    Text {
+                                        id: priceText
+                                        text: barWindow.fmtPrice(tick.modelData.price)
+                                        font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(14); font.weight: Font.Black
+                                        color: mocha.text
+                                        // quick green/red flash when the price updates
+                                        onTextChanged: flash.restart()
+                                        SequentialAnimation {
+                                            id: flash
+                                            ColorAnimation { target: priceText; property: "color"; to: tick.up ? mocha.green : mocha.red; duration: 150 }
+                                            ColorAnimation { target: priceText; property: "color"; to: mocha.text; duration: 900 }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: barWindow.fmtPct(tick.modelData.ch24h) + " 24h"
+                                    font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(10); font.weight: Font.Bold
+                                    color: tick.up ? mocha.green : mocha.red
+                                }
                             }
                         }
                     }
