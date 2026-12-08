@@ -136,6 +136,8 @@ Item {
         { t: "Private DNS", sub: "Encrypted DNS, ad blocking", page: "network", w: "dns nextdns cloudflare quad9 mullvad adblock ads" },
         { t: "Tor & Wi-Fi privacy", sub: "Tor service, MAC address", page: "network", w: "tor onion mac address wifi privacy tailscale" },
         { t: "Keys & passwords", sub: "VPN profiles and private keys", page: "keys", w: "keys secrets api token password vpn profile import" },
+        { t: "Free up space", sub: "Delete old system versions", page: "system", w: "clean garbage collect free space disk storage delete old versions" },
+        { t: "About Sakura", sub: "Credits, version, license", page: "about", w: "about sakura credits creator made by version license" },
         { t: "Update & apply", sub: "Apply changes, update, roll back", page: "system", w: "update upgrade apply rebuild rollback generations backup save github" }
     ]
 

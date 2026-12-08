@@ -319,6 +319,48 @@ cmd_rebuild_status() {
 
 cmd_log() { [ -f "$REBUILD_LOG" ] && tail -n "${1:-200}" "$REBUILD_LOG"; true; }
 
+# ---- clean up: delete old system versions and unused downloads --------------
+# Keeps the current system and anything from the last N days (default 14),
+# so you can still roll back to recent versions.
+cmd_clean() {
+    if [ "${1:-}" = info ]; then
+        df -B1 --output=avail,size /nix 2>/dev/null | tail -n1 | awk '{printf "{\"free\":%s,\"total\":%s}\n", $1, $2}'
+        return
+    fi
+    local days="${1:-14}"
+    int_in "$days" 1 365 || die "usage: sakura clean [days to keep, 1-365]"
+    exec 9>"$LOCK"
+    flock -n 9 || die "a rebuild is running, wait for it to finish"
+    if ! can_sudo && [ ! -t 0 ]; then
+        write_state needs-password "Needs your password" "clean"
+        die "this needs your password, run 'sakura clean' in a terminal"
+    fi
+    : > "$REBUILD_LOG"
+    write_state running "Cleaning up…" "clean"
+    local before after rc freed
+    before=$(df -B1 --output=avail /nix | tail -n1 | tr -d ' ')
+    (
+        echo "==> deleting system versions older than $days days (the current one always stays)"
+        asroot nix-collect-garbage --delete-older-than "${days}d" || exit $?
+        echo "==> deleting your own old app versions"
+        nix-collect-garbage --delete-older-than "${days}d"
+        echo "==> tidying the boot menu"
+        asroot /run/current-system/bin/switch-to-configuration boot
+    ) >> "$REBUILD_LOG" 2>&1; rc=$?
+    after=$(df -B1 --output=avail /nix | tail -n1 | tr -d ' ')
+    freed=$(( after > before ? after - before : 0 ))
+    freed=$(numfmt --to=iec --suffix=B "$freed" 2>/dev/null || echo "${freed} bytes")
+    if [ $rc -eq 0 ]; then
+        echo "==> done ✓  freed $freed" >> "$REBUILD_LOG"
+        write_state success "Cleaned up, freed $freed" "clean"
+        notify "Cleaned up" "Freed $freed."
+    else
+        echo "==> FAILED (exit $rc), freed $freed so far" >> "$REBUILD_LOG"
+        write_state failed "Clean up didn't finish" "clean"
+    fi
+    return $rc
+}
+
 cmd_rollback() {
     exec 9>"$LOCK"
     flock -n 9 || die "a rebuild is running, wait for it to finish"
@@ -1755,6 +1797,7 @@ sakura — Sakura control
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
   sakura rollback                 go back to the previous system
+  sakura clean [days]             free up space: delete versions older than N days (14)
   sakura generations              list system versions (JSON)
 
   sakura update                   update everything, rebuild (undoes itself if it fails)
@@ -1809,6 +1852,7 @@ case "${1:-help}" in
     rebuild-status) cmd_rebuild_status ;;
     log)            shift; cmd_log "$@" ;;
     rollback)       cmd_rollback ;;
+    clean|gc)       shift; cmd_clean "$@" ;;
     update)         cmd_update ;;
     sysinfo)        cmd_sysinfo ;;
     look)           shift; cmd_look "$@" ;;
