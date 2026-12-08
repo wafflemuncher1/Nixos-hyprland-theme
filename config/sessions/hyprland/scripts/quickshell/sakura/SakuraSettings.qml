@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Effects
+import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Io
 import "../"
@@ -99,6 +100,11 @@ Item {
     readonly property string iKeyboard: ic(0xF030C)
     readonly property string iStore:   ic(0xF04DC)
     readonly property string iGame:    ic(0xF0297)
+    readonly property string iPhone:   ic(0xF011C)
+    readonly property string iUpload:  ic(0xF0552)
+    readonly property string iFolder:  ic(0xF024B)
+    readonly property string iVolume:  ic(0xF057E)
+    readonly property string iBolt:    ic(0xF140B)
     readonly property string iMouse:   ic(0xF037D)
     readonly property string iRocket:  ic(0xF14DE)
     readonly property string iSun:     ic(0xF05A8)
@@ -136,13 +142,14 @@ Item {
     readonly property int pBar: 3
     readonly property int pKeyboard: 4
     readonly property int pDisplay: 5
-    readonly property int pLibrary: 6
-    readonly property int pApps: 7
-    readonly property int pMarkets: 8
-    readonly property int pNetwork: 9
-    readonly property int pKeys: 10
-    readonly property int pSystem: 11
-    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "library", "apps", "markets", "network", "keys", "system"]
+    readonly property int pPhone: 6
+    readonly property int pLibrary: 7
+    readonly property int pApps: 8
+    readonly property int pMarkets: 9
+    readonly property int pNetwork: 10
+    readonly property int pKeys: 11
+    readonly property int pSystem: 12
+    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "phone", "library", "apps", "markets", "network", "keys", "system"]
     property int tab: pHome
     function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
     onActiveModeChanged: goTo(activeMode)
@@ -212,6 +219,9 @@ Item {
         { title: "Display & Power", icon: iMonitor, group: "DEVICE",
           sub: "Screens, brightness, night light, battery and sleep.",
           keys: "display screen monitor resolution refresh rate hz scale size brightness night light blue warm power battery charge limit performance saver sleep lock idle lid suspend gaming game mode fps" },
+        { title: "Phone Link", icon: iPhone, group: "DEVICE",
+          sub: "Your phone's notifications, clipboard and files, right here.",
+          keys: "phone link kde connect android iphone notifications clipboard send files find my phone ring pair" },
         { title: "App Library", icon: iStore, group: "APPS",
           sub: "Hand-picked apps by category. Click Get, then Apply to install.",
           keys: "app library store browse discover install get apps games browsers music video creative office developer crypto wallet privacy" },
@@ -572,6 +582,34 @@ Item {
         onTriggered: { window.pendingLeft -= 1; if (window.pendingLeft <= 0) Qt.callLater(window.refreshDisplay); }
     }
 
+    // ---- Phone Link ----
+    property var phone: ({ wanted: false, applied: false, installed: false, devices: [] })
+    Cmd { id: phoneCmd }
+    Cmd { id: phoneActCmd }
+    property string phoneTarget: ""
+    function refreshPhone() {
+        phoneCmd.go(["sakura", "phone", "status"], (c, out) => { try { phone = JSON.parse(out); } catch (e) {} });
+    }
+    function phoneAct(args, msg) {
+        phoneActCmd.go(["sakura", "phone"].concat(args), (code, out, err) => {
+            if (code === 0) { if (msg) toast(msg); } else toast(niceErr(out, err, "Your phone didn't answer"), true);
+            refreshPhone();
+        });
+    }
+    function setPhone(on) {
+        enqueue(["sakura", "phone", on ? "enable" : "disable"], (code) => { refreshPhone(); refreshStatus(); if (code === 0) toast(on ? "Phone Link turns on when you Apply" : "Phone Link turns off when you Apply"); });
+    }
+    Timer { interval: 4000; running: window.tab === window.pPhone; repeat: true; onTriggered: window.refreshPhone() }
+    FileDialog {
+        id: phoneFiles
+        title: "Send to your phone"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            let files = selectedFiles.map(u => decodeURIComponent(String(u).replace(/^file:\/\//, "")));
+            if (files.length) window.phoneAct(["send", window.phoneTarget].concat(files), "Sent " + files.length + (files.length === 1 ? " file" : " files"));
+        }
+    }
+
     // ---- Network & Privacy ----
     property var net: ({ vpn: { profile: "", autoconnect: false, killswitch: false }, dns: "auto", tor: true, tailscale: true,
                          mac: "preserve", profiles: [], live: {}, helper: true })
@@ -828,6 +866,7 @@ Item {
         if (tab === pKeyboard) refreshKeyboard();
         if (tab === pDisplay) refreshDisplay();
         if (tab === pLibrary) { refreshCatalog(); refreshApps(); }
+        if (tab === pPhone) refreshPhone();
     }
 
     // -------------------------------------------------------------------------
@@ -3068,6 +3107,204 @@ Item {
                                             text: "Takes effect after you Apply."
                                             font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // PHONE LINK
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pPhone
+
+                            Flickable {
+                                id: phLeftFlick
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: phLeft.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: phLeft
+                                    width: phLeftFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    // not set up yet
+                                    Rectangle {
+                                        visible: !window.phone.installed
+                                        Layout.fillWidth: true
+                                        implicitHeight: phHero.implicitHeight + window.s(44)
+                                        radius: window.s(20)
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0; color: window.alpha(window.pink, 0.16) }
+                                            GradientStop { position: 1; color: window.alpha(window.surface0, 0.35) }
+                                        }
+                                        border.width: 1; border.color: window.alpha(window.pink, 0.25)
+                                        ColumnLayout {
+                                            id: phHero
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                            anchors.margins: window.s(22)
+                                            spacing: window.s(12)
+                                            Text { text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(44); color: window.pink }
+                                            Text { text: "Your phone, on your laptop"; font.family: "JetBrains Mono"; font.pixelSize: window.s(20); font.weight: Font.Black; color: window.text }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "See your phone's notifications here, share the clipboard, send files both ways and make your phone ring when you lose it. Works over your Wi-Fi with the free KDE Connect app."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
+                                            }
+                                            Repeater {
+                                                model: ["Install KDE Connect on your phone (Play Store, F-Droid or the App Store)",
+                                                        "Make sure the phone is on the same Wi-Fi as this laptop",
+                                                        "Turn on Phone Link here and press Apply, then tap Pair"]
+                                                delegate: RowLayout {
+                                                    required property string modelData
+                                                    required property int index
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(10)
+                                                    Rectangle { Layout.preferredWidth: window.s(24); Layout.preferredHeight: window.s(24); radius: width / 2; color: window.alpha(window.pink, 0.25)
+                                                                Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink } }
+                                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.text }
+                                                }
+                                            }
+                                            RowLayout {
+                                                spacing: window.s(10)
+                                                Btn {
+                                                    visible: !window.phone.wanted
+                                                    primary: true; label: "Turn on Phone Link"; icon: window.iPhone
+                                                    onClicked: window.setPhone(true)
+                                                }
+                                                Btn {
+                                                    visible: window.phone.wanted
+                                                    primary: true; label: "Apply to finish"; icon: window.iRefresh
+                                                    onClicked: window.tab = window.pSystem
+                                                }
+                                                Text {
+                                                    visible: window.phone.wanted
+                                                    text: "Turned on. It installs the next time you apply."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.green
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // devices
+                                    RowLayout {
+                                        visible: window.phone.installed
+                                        Layout.fillWidth: true
+                                        Text { text: "YOUR DEVICES"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1; Layout.fillWidth: true }
+                                        Btn { label: "Look for phones"; icon: window.iRefresh; onClicked: { window.phoneAct(["refresh"], ""); } }
+                                    }
+                                    Empty {
+                                        visible: window.phone.installed && window.phone.devices.length === 0
+                                        Layout.fillWidth: true; Layout.topMargin: window.s(30)
+                                        icon: window.iPhone
+                                        title: "No phones found yet"
+                                        body: "Open KDE Connect on your phone (same Wi-Fi), then press Look for phones."
+                                    }
+                                    Repeater {
+                                        model: window.phone.installed ? window.phone.devices : []
+                                        delegate: Card {
+                                            id: dev
+                                            required property var modelData
+                                            readonly property bool live: modelData.paired && modelData.reachable
+                                            Layout.fillWidth: true
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(14)
+                                                Rectangle {
+                                                    Layout.preferredWidth: window.s(52); Layout.preferredHeight: window.s(52); radius: width / 2
+                                                    color: window.alpha(dev.live ? window.green : window.surface2, 0.22)
+                                                    Text { anchors.centerIn: parent; text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(26); color: dev.live ? window.green : window.subtext1 }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                                                    spacing: window.s(2)
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: dev.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text }
+                                                    Text {
+                                                        text: dev.live ? "Connected" : (dev.modelData.paired ? "Paired · not nearby" : "Found on your Wi-Fi · not paired")
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: dev.live ? window.green : window.subtext0
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    visible: dev.modelData.battery !== null
+                                                    implicitWidth: batT.implicitWidth + window.s(16); implicitHeight: window.s(26); radius: height / 2
+                                                    color: window.alpha(dev.modelData.charging ? window.green : window.surface2, 0.3)
+                                                    Text { id: batT; anchors.centerIn: parent; text: (dev.modelData.charging ? window.iBolt + " " : "") + dev.modelData.battery + "%"
+                                                           font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text }
+                                                }
+                                                Btn { visible: !dev.modelData.paired; primary: true; label: "Pair"; onClicked: window.phoneAct(["pair", dev.modelData.id], "Check your phone to accept") }
+                                            }
+                                            Flow {
+                                                visible: dev.live
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Btn { label: "Find my phone"; icon: window.iBell; tint: window.peach; onClicked: window.phoneAct(["ring", dev.modelData.id], "Ringing " + dev.modelData.name) }
+                                                Btn { label: "Send files"; icon: window.iUpload; onClicked: { window.phoneTarget = dev.modelData.id; phoneFiles.open(); } }
+                                                Btn { label: "Send clipboard"; icon: window.iCopy; onClicked: window.phoneAct(["clipboard", dev.modelData.id], "Clipboard sent") }
+                                                Btn { label: "Browse phone"; icon: window.iFolder; onClicked: window.phoneAct(["browse", dev.modelData.id], "") }
+                                            }
+                                            Btn {
+                                                visible: dev.modelData.paired
+                                                label: "Unpair"; tint: window.red; confirm: true; confirmLabel: "Click again to unpair"
+                                                onClicked: window.phoneAct(["unpair", dev.modelData.id], "Unpaired " + dev.modelData.name)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.preferredWidth: window.s(360)
+                                Layout.maximumWidth: window.s(360)
+                                Layout.fillWidth: false
+                                Layout.alignment: Qt.AlignTop
+                                spacing: window.s(14)
+                                Card {
+                                    Layout.fillWidth: true
+                                    title: "What you get"
+                                    icon: window.iPhone
+                                    tint: window.pink
+                                    Repeater {
+                                        model: [{ g: window.iBell, t: "Phone notifications", s: "They show up in your battery center" },
+                                                { g: window.iCopy, t: "Shared clipboard", s: "Copy on one, paste on the other" },
+                                                { g: window.iUpload, t: "Send files", s: "Both ways, no cables" },
+                                                { g: window.iVolume, t: "Media control", s: "Pause music from your phone" },
+                                                { g: window.iPhone, t: "Find my phone", s: "Make it ring, even on silent" }]
+                                        delegate: RowLayout {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            spacing: window.s(12)
+                                            Text { text: modelData.g; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.pink; Layout.preferredWidth: window.s(22) }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 0
+                                                Text { text: modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                Text { text: modelData.s; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                            }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    visible: window.phone.installed || window.phone.wanted
+                                    Layout.fillWidth: true
+                                    title: "Phone Link"
+                                    icon: window.iShield
+                                    tint: window.blue
+                                    SettingRow {
+                                        label: "Turned on"
+                                        sub: "Opens ports 1714-1764 on your network so your phone can find this laptop"
+                                        Toggle { checked: window.phone.wanted; onToggled: on => window.setPhone(on) }
+                                    }
+                                    Text {
+                                        visible: window.phone.wanted !== window.phone.applied
+                                        text: "Takes effect after you Apply."
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
                                     }
                                 }
                             }

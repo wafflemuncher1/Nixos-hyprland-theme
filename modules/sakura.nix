@@ -64,6 +64,11 @@ in
     pkgs.brightnessctl    # brightness slider
   ];
 
+  # ── Phone Link ─────────────────────────────────────────────────────
+  # KDE Connect: phone notifications, shared clipboard, send files, find my
+  # phone. Off until you turn it on (it opens ports 1714-1764 on your network).
+  programs.kdeconnect.enable = get [ "phone" "enable" ] false;
+
   # ── Display & Power ────────────────────────────────────────────────
   # What closing the laptop lid does (the only power setting that needs Apply).
   services.logind.settings.Login.HandleLidSwitch =

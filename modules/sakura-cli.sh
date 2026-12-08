@@ -356,7 +356,7 @@ cmd_status() {
             # network settings apply instantly, except the Wi-Fi MAC mode
             # (network & power apply instantly too, except the Wi-Fi MAC mode and the lid)
             def norm: delpaths([$rt[] | [.]]) | .network = {mac: (.network.mac // "preserve")}
-                      | .power = {lid: (.power.lid // "suspend")};
+                      | .power = {lid: (.power.lid // "suspend")} | .phone = {enable: (.phone.enable // false)};
             ($cur[0] | norm) as $c | ($old[0] | norm) as $o |
             {
               same: (($c | tojson) == ($o | tojson)),
@@ -1062,6 +1062,70 @@ cmd_game() {
     esac
 }
 
+# ---- phone link (KDE Connect) -------------------------------------------------
+# Off by default: turning it on installs KDE Connect and opens its ports
+# (1714-1764) on the next Apply. The phone needs the KDE Connect app and the
+# same Wi-Fi.
+phone_devices() {
+    command -v kdeconnect-cli >/dev/null || { echo '[]'; return; }
+    local line id name state charge charging
+    {
+        kdeconnect-cli -l 2>/dev/null | while IFS= read -r line; do
+            [[ "$line" =~ ^-\ (.*):\ ([A-Za-z0-9_]+)\ \((.*)\)$ ]] || continue
+            name="${BASH_REMATCH[1]}"; id="${BASH_REMATCH[2]}"; state="${BASH_REMATCH[3]}"
+            charge=$(busctl --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/battery" \
+                     org.kde.kdeconnect.device.battery charge 2>/dev/null | awk '{print $2}')
+            charging=$(busctl --user get-property org.kde.kdeconnect "/modules/kdeconnect/devices/$id/battery" \
+                     org.kde.kdeconnect.device.battery isCharging 2>/dev/null | awk '{print $2}')
+            jq -nc --arg id "$id" --arg name "$name" --arg st "$state" --arg b "${charge:-}" --arg c "${charging:-}" \
+                '{id: $id, name: $name, paired: ($st | test("paired") and (test("not paired") | not)),
+                  reachable: ($st | test("reachable") and (test("unreachable") | not)),
+                  battery: ($b | tonumber? // null), charging: ($c == "true")}'
+        done
+    } | jq -sc .
+}
+
+cmd_phone() {
+    need_dir
+    local sub="${1:-status}"; shift || true
+    valid_dev() { [[ "${1:-}" =~ ^[A-Za-z0-9_]+$ ]] || die "bad device id"; }
+    case "$sub" in
+        status)
+            jq -nc --argjson wanted "$(jq '.phone.enable // false' "$JSON")" \
+                --argjson applied "$(jq '.phone.enable // false' "$APPLIED" 2>/dev/null || echo false)" \
+                --argjson installed "$(command -v kdeconnect-cli >/dev/null && echo true || echo false)" \
+                --argjson devices "$(phone_devices)" \
+                '{wanted: $wanted, applied: $applied, installed: $installed, devices: $devices}'
+            ;;
+        enable|disable)
+            json_edit --argjson v "$([ "$sub" = enable ] && echo true || echo false)" '.phone.enable = $v'
+            echo "Phone Link will be turned $([ "$sub" = enable ] && echo on || echo off) when you Apply"
+            ;;
+        refresh) kdeconnect-cli --refresh >/dev/null 2>&1; true ;;
+        pair|unpair|ring|ping|clipboard|browse)
+            valid_dev "${1:-}"
+            case "$sub" in
+                pair)      kdeconnect-cli --pair -d "$1" ;;
+                unpair)    kdeconnect-cli --unpair -d "$1" ;;
+                ring)      kdeconnect-cli --ring -d "$1" ;;
+                ping)      kdeconnect-cli --ping-msg "Hi from Sakura" -d "$1" ;;
+                clipboard) kdeconnect-cli --send-clipboard -d "$1" ;;
+                browse)    busctl --user call org.kde.kdeconnect "/modules/kdeconnect/devices/$1/sftp" org.kde.kdeconnect.device.sftp startBrowsing >/dev/null ;;
+            esac
+            ;;
+        send)
+            valid_dev "${1:-}"; local dev="$1"; shift
+            [ $# -ge 1 ] || die "usage: sakura phone send <device> <file…>"
+            local f; for f in "$@"; do
+                [ -e "$f" ] || die "no such file: $f"
+                kdeconnect-cli --share "$f" -d "$dev" || die "couldn't send $f"
+            done
+            echo "sent $# file(s)"
+            ;;
+        *) die "phone: status | enable | disable | refresh | pair|unpair|ring|ping|clipboard|browse <id> | send <id> <files…>" ;;
+    esac
+}
+
 # ---- network & privacy ------------------------------------------------------
 # Everything that needs root goes through sakura-net (allowed without a
 # password by a polkit rule). Settings are kept in sakura.json → network.
@@ -1649,6 +1713,7 @@ sakura — Sakura control
   sakura display brightness <n> | night on|off|temp <k>
   sakura power get|profile|charge-limit|idle|lid
   sakura game on|off|toggle|status    Gaming Mode (Super+G)
+  sakura phone status|enable|pair|ring|send …   Phone Link (KDE Connect)
 
   sakura sysinfo | specs          hardware + software info (JSON | text)
   sakura profile get|set|avatar   your profile (stored privately, never in git)
@@ -1690,6 +1755,7 @@ case "${1:-help}" in
     display)        shift; cmd_display "$@" ;;
     power)          shift; cmd_power "$@" ;;
     game)           shift; cmd_game "$@" ;;
+    phone)          shift; cmd_phone "$@" ;;
     can-sudo)       can_sudo && echo yes || echo no ;;
     path)           need_dir; echo "$DIR" ;;
     help|-h|--help) cmd_help ;;
