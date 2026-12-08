@@ -103,8 +103,9 @@ Variants {
             property var clients: []       // from `hyprctl clients -j`
             property var items: []         // what the dock shows
 
+            property var pinMap: ({})   // app id on the dock → how it's saved in "pinned"
             property var pinned: ["google-chrome"]   // always shown first (right-click → Pin / Unpin)
-            readonly property var fallbackIds: ["google-chrome", "firefox", "kitty", "org.gnome.Nautilus", "thunar", "nemo", "code", "spotify", "discord", "vesktop", "obsidian", "steam"]
+            readonly property var fallbackIds: ["google-chrome", "com.google.Chrome", "firefox", "kitty", "org.gnome.Nautilus", "thunar", "nemo", "code", "spotify", "discord", "vesktop", "obsidian", "steam"]
 
             function appForClass(cls) {
                 let c = String(cls || "").toLowerCase();
@@ -136,11 +137,12 @@ Variants {
                 for (let k in groups) groups[k].wins.sort((x, y) => x.focusHistoryID - y.focusHistoryID);
 
                 // pinned first, then most used, topped up with common apps you have
-                let ids = [];
+                let ids = [], pm = {};
                 for (let p of pinned) {
-                    let a = byId[p] || appForClass(p);
-                    if (a && ids.indexOf(a.id) < 0) ids.push(a.id);
+                    let a = byId[p] || appForClass(p) || (p === "google-chrome" ? (byId["com.google.Chrome"] || byId["google-chrome-stable"]) : null);
+                    if (a && ids.indexOf(a.id) < 0) { ids.push(a.id); pm[a.id] = p; }
                 }
+                pinMap = pm;
                 for (let id of Object.keys(usage).filter(id => byId[id] && usage[id] > 0).sort((x, y) => usage[y] - usage[x])) {
                     if (ids.length >= Math.max(count, pinned.length)) break;
                     if (ids.indexOf(id) < 0) ids.push(id);
@@ -470,9 +472,9 @@ Variants {
                         model: !menu.it ? [] : [
                             { k: "new", t: "New window", show: !!menu.it.app.cmd },
                             { k: "close", t: menu.it.wins.length > 1 ? "Close " + menu.it.wins.length + " windows" : "Close window", show: menu.it.wins.length > 0 },
-                            { k: "pin", t: "Pin to dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinned.indexOf(menu.it.app.id) < 0 },
-                            { k: "unpin", t: "Unpin", show: dock.pinned.indexOf(menu.it.app.id) >= 0 },
-                            { k: "forget", t: "Remove from dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinned.indexOf(menu.it.app.id) < 0 && (dock.usage[menu.it.app.id] || 0) > 0 }
+                            { k: "pin", t: "Pin to dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinMap[menu.it.app.id] === undefined },
+                            { k: "unpin", t: "Unpin", show: dock.pinMap[menu.it.app.id] !== undefined },
+                            { k: "forget", t: "Remove from dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinMap[menu.it.app.id] === undefined && (dock.usage[menu.it.app.id] || 0) > 0 }
                         ].filter(o => o.show)
                         delegate: Rectangle {
                             id: mrow
@@ -494,8 +496,9 @@ Variants {
                                     if (mrow.modelData.k === "new") dock.launch(it.app);
                                     else if (mrow.modelData.k === "close") dock.closeAll(it);
                                     else if (mrow.modelData.k === "pin" || mrow.modelData.k === "unpin") {
-                                        Quickshell.execDetached(["sakura", "dock", mrow.modelData.k, it.app.id]);
-                                        dock.pinned = mrow.modelData.k === "pin" ? dock.pinned.concat([it.app.id]) : dock.pinned.filter(x => x !== it.app.id);
+                                        let key = mrow.modelData.k === "pin" ? it.app.id : dock.pinMap[it.app.id];
+                                        Quickshell.execDetached(["sakura", "dock", mrow.modelData.k, key]);
+                                        dock.pinned = mrow.modelData.k === "pin" ? dock.pinned.concat([key]) : dock.pinned.filter(x => x !== key);
                                         dock.rebuild();
                                     }
                                     else if (mrow.modelData.k === "forget") {

@@ -70,11 +70,24 @@ Item {
         property int code: -1
         property bool outDone: false
         property bool exitDone: false
-        function fire() { if (outDone && exitDone && cb) { let f = cb; cb = null; f(code, outC.text, errC.text); } }
-        function go(args, callback) {
-            if (running) running = false;
+        // One run at a time. Asking again while it runs queues the newest
+        // request instead of killing the current one (a killed run's late
+        // "done" signals used to eat the next run's answer, so the app list
+        // never arrived).
+        property var pending: null
+        function fire() {
+            if (!(outDone && exitDone)) return;
+            let f = cb; cb = null;
+            if (f) f(code, outC.text, errC.text);
+            if (pending && !running) { let p = pending; pending = null; start(p.args, p.cb); }
+        }
+        function start(args, callback) {
             cb = callback || null; code = -1; outDone = false; exitDone = false;
             command = args; running = true;
+        }
+        function go(args, callback) {
+            if (running) { pending = { args: args, cb: callback }; return true; }
+            start(args, callback);
             return true;
         }
         stdout: StdioCollector { id: outC; onStreamFinished: { cmd.outDone = true; cmd.fire(); } }
