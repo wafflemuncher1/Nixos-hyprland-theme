@@ -7,7 +7,7 @@
 
 set -uo pipefail
 
-SAKURA_VERSION="0.3.0"
+SAKURA_VERSION="0.4.0"
 ME="${USER:-$(id -un)}"
 
 SECRETS_DIR="/etc/sakura/secrets"
@@ -347,7 +347,9 @@ cmd_status() {
     # what's in sakura.json vs what the running system was built from
     if [ -f "$APPLIED" ]; then
         changes=$(jq -nc --slurpfile cur "$JSON" --slurpfile old "$APPLIED" --argjson rt "$RUNTIME_KEYS" '
-            ($cur[0] | delpaths([$rt[] | [.]])) as $c | ($old[0] | delpaths([$rt[] | [.]])) as $o |
+            # network settings apply instantly, except the Wi-Fi MAC mode
+            def norm: delpaths([$rt[] | [.]]) | .network = {mac: (.network.mac // "preserve")};
+            ($cur[0] | norm) as $c | ($old[0] | norm) as $o |
             {
               same: (($c | tojson) == ($o | tojson)),
               added:   (($c.apps // []) - ($o.apps // [])),
@@ -417,6 +419,10 @@ cmd_secrets() {
             [ -n "$name" ] || name="vpn"
             secret_install "$f" "vpn-$name.conf" || die "couldn't save it (needs admin rights)"
             echo "imported VPN profile '$name'"
+            # first profile? make it the one the bar's VPN button uses
+            if [ -n "$DIR" ] && [ -z "$(jq -r '.network.vpn.profile // ""' "$JSON")" ]; then
+                net_set '["vpn","profile"]' "$(jq -nc --arg v "$name" '$v')"
+            fi
             if $del; then
                 shred -u "$f" 2>/dev/null || rm -f "$f"
                 echo "deleted the original file (it had your private key in it)"
@@ -445,6 +451,128 @@ cmd_vpn_scan() {
             done
         done
     } | jq -sc 'unique_by(.path) | sort_by(.date) | reverse'
+}
+
+# ---- network & privacy ------------------------------------------------------
+# Everything that needs root goes through sakura-net (allowed without a
+# password by a polkit rule). Settings are kept in sakura.json → network.
+NET_HELPER="@SAKURA_NET@"
+NET_DEFAULTS='{"vpn":{"profile":"","autoconnect":false,"killswitch":false},"dns":"auto","tor":true,"tailscale":true,"mac":"preserve"}'
+DNS_MODES="auto cloudflare quad9 mullvad adblock nextdns"
+
+netroot() {
+    [ -x "$NET_HELPER" ] || { echo "sakura: the network helper isn't installed yet, Apply (rebuild) first" >&2; return 78; }
+    local rc
+    if command -v pkexec >/dev/null; then
+        pkexec "$NET_HELPER" "$@"; rc=$?
+        # 126/127 = polkit said no / no way to ask: try sudo instead
+        [ $rc -ne 126 ] && [ $rc -ne 127 ] && return $rc
+    fi
+    asroot "$NET_HELPER" "$@"
+}
+
+net_settings() { need_dir; jq -c --argjson d "$NET_DEFAULTS" '$d * (.network // {})' "$JSON"; }
+net_set() { json_edit --argjson p "$1" --argjson v "$2" '.network |= ((. // {}) | setpath($p; $v))'; }
+sakura_vpn_up() { ip link show sakura-vpn >/dev/null 2>&1; }
+vpn_profiles() { secret_list | jq -c '[.[] | select(.kind == "vpn") | .label]'; }
+
+dns_live_mode() {
+    sed -n 's/^# mode: //p' /run/systemd/resolved.conf.d/50-sakura.conf 2>/dev/null | head -1 | grep . || echo auto
+}
+
+dns_servers_json() {
+    local o
+    o=$(resolvectl dns 2>/dev/null | awk -F': ' 'NF>1 && $2!="" {print $2}' | tr ' ' '\n' \
+        | awk 'NF && !s[$0]++' | head -4 | jq -R . | jq -sc . 2>/dev/null)
+    echo "${o:-[]}"
+}
+
+net_connect() {
+    local s prof ks
+    s=$(net_settings); prof=$(jq -r '.vpn.profile' <<<"$s")
+    ks=$(jq -r 'if .vpn.killswitch then "on" else "off" end' <<<"$s")
+    [ -n "$prof" ] && [ "$prof" != proton ] || { echo "sakura: no VPN profile picked" >&2; return 3; }
+    netroot vpn-up "$prof" "$ks"
+}
+
+cmd_net() {
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get)
+            local s iface ts_ip=""
+            s=$(net_settings)
+            iface=$(ip -o link show type wireguard 2>/dev/null | awk -F': ' '{print $2; exit}'); iface="${iface%%@*}"
+            command -v tailscale >/dev/null && ts_ip=$(timeout 2 tailscale ip -4 2>/dev/null | head -1)
+            jq -nc --argjson s "$s" --argjson profiles "$(vpn_profiles)" \
+                --argjson applied "$(jq -c '.network.mac // "preserve"' "$APPLIED" 2>/dev/null || echo '"preserve"')" \
+                --arg iface "$iface" --argjson ours "$(sakura_vpn_up && echo true || echo false)" \
+                --argjson proton "$(command -v protonvpn >/dev/null && echo true || echo false)" \
+                --argjson nextdns_id "$([ -e "$SECRETS_DIR/nextdns-id" ] && echo true || echo false)" \
+                --argjson helper "$([ -x "$NET_HELPER" ] && echo true || echo false)" \
+                --arg dns_mode "$(dns_live_mode)" \
+                --argjson dns_servers "$(dns_servers_json)" \
+                --argjson tor "$(systemctl is-active --quiet tor 2>/dev/null && echo true || echo false)" \
+                --argjson ts "$(systemctl is-active --quiet tailscaled 2>/dev/null && echo true || echo false)" \
+                --arg ts_ip "$ts_ip" \
+                --argjson torbrowser "$(command -v tor-browser >/dev/null && echo true || echo false)" \
+                '$s + {profiles: $profiles, appliedMac: $applied, protonCli: $proton, nextdnsId: $nextdns_id,
+                       helper: $helper, torBrowser: $torbrowser,
+                       live: {vpn: ($iface != ""), iface: $iface, sakuraVpn: $ours,
+                              dns: $dns_mode, dnsServers: $dns_servers,
+                              tor: $tor, tailscale: $ts, tailscaleIp: $ts_ip}}'
+            ;;
+        vpn)
+            local act="${1:-}"; shift || true
+            case "$act" in
+                use)
+                    [ $# -eq 1 ] || die "usage: sakura net vpn use <profile|proton>"
+                    if [ "$1" != proton ]; then
+                        vpn_profiles | jq -e --arg p "$1" 'index($p) != null' >/dev/null || die "no VPN profile called '$1' (import one in Keys & VPN)"
+                    fi
+                    net_set '["vpn","profile"]' "$(jq -nc --arg v "$1" '$v')"
+                    echo "VPN profile: $1"
+                    # switch over right away if a Sakura tunnel is running
+                    if sakura_vpn_up; then
+                        if [ "$1" = proton ]; then netroot vpn-down; else net_connect; fi
+                    fi
+                    ;;
+                connect)    net_connect ;;
+                disconnect) sakura_vpn_up && netroot vpn-down; true ;;
+                autoconnect|killswitch)
+                    [[ "${1:-}" =~ ^(on|off)$ ]] || die "usage: sakura net vpn $act on|off"
+                    net_set "[\"vpn\",\"$act\"]" "$([ "$1" = on ] && echo true || echo false)"
+                    echo "$act $1"
+                    # kill switch is built into the tunnel, so reconnect to apply it
+                    [ "$act" = killswitch ] && sakura_vpn_up && net_connect
+                    true
+                    ;;
+                *) die "net vpn: use <profile> | connect | disconnect | autoconnect on|off | killswitch on|off" ;;
+            esac
+            ;;
+        dns)
+            [ $# -eq 1 ] && [[ " $DNS_MODES " == *" $1 "* ]] || die "dns: one of $DNS_MODES"
+            net_set '["dns"]' "$(jq -nc --arg v "$1" '$v')"
+            netroot dns "$1"
+            ;;
+        nextdns-id)
+            local id; id=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr 'A-F' 'a-f')
+            [[ "$id" =~ ^[a-f0-9]{6}$ ]] || die "a NextDNS ID is 6 letters/numbers, like e1b2c3 (from my.nextdns.io)"
+            netroot nextdns-id "$id" || exit $?
+            net_set '["dns"]' '"nextdns"'
+            netroot dns nextdns
+            ;;
+        tor|tailscale)
+            [[ "${1:-}" =~ ^(on|off)$ ]] || die "usage: sakura net $sub on|off"
+            net_set "[\"$sub\"]" "$([ "$1" = on ] && echo true || echo false)"
+            netroot svc "$sub" "$1"
+            ;;
+        mac)
+            [[ "${1:-}" =~ ^(preserve|stable|random)$ ]] || die "usage: sakura net mac preserve|stable|random"
+            net_set '["mac"]' "$(jq -nc --arg v "$1" '$v')"
+            echo "Wi-Fi MAC: $1 (Apply to use it)"
+            ;;
+        *) die "net: get | vpn … | dns <mode> | nextdns-id <id> | tor on|off | tailscale on|off | mac <mode>" ;;
+    esac
 }
 
 # ---- system info (Home page) ------------------------------------------------
@@ -890,9 +1018,19 @@ sakura — Sakura control
   sakura secrets remove <name>
   sakura vpn-scan [folder]        find WireGuard .conf files in Downloads
 
+  sakura net get                  network & privacy settings + live status (JSON)
+  sakura net vpn use <profile>    pick which imported VPN profile the bar button uses
+  sakura net vpn connect|disconnect
+  sakura net vpn autoconnect|killswitch on|off
+  sakura net dns <mode>           auto | cloudflare | quad9 | mullvad | adblock | nextdns
+  sakura net nextdns-id <id>      save your NextDNS ID (kept secret) and switch to it
+  sakura net tor|tailscale on|off
+  sakura net mac preserve|stable|random   Wi-Fi MAC address privacy (needs Apply)
+
   sakura sysinfo | specs          hardware + software info (JSON | text)
   sakura profile get|set|avatar   your profile (stored privately, never in git)
-  sakura open [page]              open settings (home, profile, apps, keys, system)
+  sakura open [page]              open settings (home, profile, appearance, bar, apps,
+                                  markets, network, keys, system)
   sakura version
 H
 }
@@ -922,6 +1060,7 @@ case "${1:-help}" in
     status)         cmd_status ;;
     secrets)        shift; cmd_secrets "$@" ;;
     vpn-scan)       shift; cmd_vpn_scan "$@" ;;
+    net)            shift; cmd_net "$@" ;;
     can-sudo)       can_sudo && echo yes || echo no ;;
     path)           need_dir; echo "$DIR" ;;
     help|-h|--help) cmd_help ;;

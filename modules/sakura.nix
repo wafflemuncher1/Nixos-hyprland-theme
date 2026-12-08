@@ -27,15 +27,35 @@ let
 
   apps = lib.filter (p: p != null) (map resolveApp (get [ "apps" ] [ ]));
 
+  # Root helper for Network & Privacy (VPN, DNS, Tor). Only does a fixed
+  # list of jobs and checks its arguments; see sakura-net.sh.
+  sakuraNet = pkgs.writeShellScriptBin "sakura-net" (
+    builtins.replaceStrings [ "@PATH@" ] [
+      (lib.makeBinPath [
+        pkgs.wireguard-tools pkgs.iproute2 pkgs.iptables pkgs.procps
+        pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.jq pkgs.bash
+        config.systemd.package config.networking.resolvconf.package
+      ])
+    ] (builtins.readFile ./sakura-net.sh)
+  );
+  sakuraNetBin = "${sakuraNet}/bin/sakura-net";
+
   # The `sakura` command the settings app talks to
-  sakuraCli = pkgs.writeShellScriptBin "sakura" (builtins.readFile ./sakura-cli.sh);
+  sakuraCli = pkgs.writeShellScriptBin "sakura" (
+    builtins.replaceStrings [ "@SAKURA_NET@" ] [ sakuraNetBin ] (builtins.readFile ./sakura-cli.sh)
+  );
+
+  macModes = [ "preserve" "stable" "random" ];
+  mac = get [ "network" "mac" ] "preserve";
 in
 {
   environment.systemPackages = apps ++ [
     sakuraCli
+    sakuraNet
     pkgs.jq
-    pkgs.pciutils       # lspci: graphics card name on the Home page
-    pkgs.wl-clipboard   # wl-copy: "Copy specs" button
+    pkgs.pciutils         # lspci: graphics card name on the Home page
+    pkgs.wl-clipboard     # wl-copy: "Copy specs" button
+    pkgs.wireguard-tools  # wg: VPN status
   ];
 
   # A copy of the settings this system was built from, so the settings app
@@ -47,4 +67,47 @@ in
   systemd.tmpfiles.rules = [
     "d /etc/sakura/secrets 0750 root wheel -"
   ];
+
+  # ── Network & Privacy ──────────────────────────────────────────────
+  # Tor and Tailscale are always installed so the switches in settings
+  # can turn them on and off instantly; sakura-net stops the ones you
+  # switched off at every boot.
+  services.tor = {
+    enable = lib.mkDefault true;
+    client.enable = lib.mkDefault true;
+  };
+  services.tailscale.enable = lib.mkDefault true;
+  services.resolved.enable = true;
+
+  # Wi-Fi MAC address: your real one, a fake one per network, or a new
+  # fake one every time you connect.
+  networking.networkmanager.wifi.macAddress =
+    if builtins.elem mac macModes then mac
+    else lib.warn "sakura: network.mac must be one of ${toString macModes}" "preserve";
+
+  # Lets you (wheel) run the network helper without typing a password,
+  # so the VPN button and settings switches just work.
+  security.polkit.enable = true;
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+      if (action.id == "org.freedesktop.policykit.exec" &&
+          action.lookup("program") == "${sakuraNetBin}" &&
+          subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
+
+  # At startup: encrypted DNS, Tor/Tailscale on or off, and the VPN if
+  # you turned on "Connect at startup".
+  systemd.services.sakura-net = {
+    description = "Sakura network & privacy settings";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" "systemd-resolved.service" "tor.service" "tailscaled.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${sakuraNetBin} boot";
+    };
+  };
 }

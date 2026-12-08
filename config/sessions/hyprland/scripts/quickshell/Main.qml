@@ -76,7 +76,7 @@ PanelWindow {
 
     Component.onCompleted: {
         Qt.callLater(() => {
-            let widgetsToPreload = ["settings", "search", "help"];
+            let widgetsToPreload = [];
             for (let i = 0; i < widgetsToPreload.length; i++) {
                 let t = getLayout(widgetsToPreload[i]);
                 if (t && t.comp) {

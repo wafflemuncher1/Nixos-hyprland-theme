@@ -126,17 +126,10 @@ in
     ];
   };
 
-  services.tailscale.enable = true;
-
-  services.nextdns = {
-    enable = true;
-    arguments = [ "-config" "e82b95" "-report-client-info" ];
-  };
-
-  services.tor = {
-    enable = true;
-    client.enable = true;
-  };
+  # Tor, Tailscale, encrypted DNS (incl. NextDNS) and imported VPN profiles
+  # are set up by modules/sakura.nix and controlled from
+  # Settings → Network & Privacy. Your NextDNS ID is stored as a secret,
+  # not in this file.
 
   # ──────────────────────────────────────────────────────────────────
   # TIME / LANGUAGE

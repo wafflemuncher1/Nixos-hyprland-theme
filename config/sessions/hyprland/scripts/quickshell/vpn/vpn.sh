@@ -4,8 +4,9 @@
 #   vpn.sh status       -> "on\n<iface>" or "off"     (bar pill polls this)
 #   vpn.sh info         -> JSON with VPN + local network + DNS + services
 #   vpn.sh public       -> JSON from ipinfo.io (cached 30s)
-#   vpn.sh connect      -> protonvpn connect (falls back to wg-quick-proton0)
-#   vpn.sh disconnect   -> protonvpn disconnect + stops wg-quick-proton0
+#   vpn.sh connect      -> the profile picked in Settings → Network & Privacy,
+#                          otherwise protonvpn connect (then wg-quick-proton0)
+#   vpn.sh disconnect   -> disconnects whichever one is up
 #   vpn.sh toggle       -> connect if off, disconnect if on
 #
 # Everything runs in the background, no terminal window.
@@ -42,6 +43,8 @@ wait_for() {  # wait_for up|down
     return 1
 }
 
+sakura_profile() { sakura net get 2>/dev/null | jq -r '.vpn.profile // "VPN"' 2>/dev/null || echo VPN; }
+
 svc() { systemctl is-active --quiet "$1" 2>/dev/null && echo true || echo false; }
 
 # ---- actions ----------------------------------------------------------------
@@ -54,6 +57,13 @@ do_connect() {
     : > "$LOG"
     touch "$BUSY_FILE"; rm -f "$PUB_CACHE"
     trap 'rm -f "$BUSY_FILE"' RETURN
+    # 1) a profile you imported and picked in Sakura settings
+    if command -v sakura >/dev/null; then
+        sakura net vpn connect >>"$LOG" 2>&1; local rc=$?
+        if [ $rc -eq 0 ] && wait_for up; then notify "Connected ($(sakura_profile))"; return 0; fi
+        # 3 = no profile picked, so fall through to the Proton app
+        [ $rc -ne 3 ] && { notify "Couldn't connect. Log: $LOG"; return 1; }
+    fi
     if [ "$METHOD" != wgquick ] && command -v protonvpn >/dev/null; then
         if timeout 45 protonvpn connect </dev/null >>"$LOG" 2>&1 && wait_for up; then
             notify "Connected ($(vpn_iface))"; return 0
@@ -70,6 +80,7 @@ do_connect() {
 do_disconnect() {
     touch "$BUSY_FILE"; rm -f "$PUB_CACHE"
     trap 'rm -f "$BUSY_FILE"' RETURN
+    command -v sakura >/dev/null && sakura net vpn disconnect >>"$LOG" 2>&1
     command -v protonvpn >/dev/null && timeout 20 protonvpn disconnect </dev/null >>"$LOG" 2>&1
     systemctl is-active --quiet "$WG_UNIT" 2>/dev/null && sudo -n systemctl stop "$WG_UNIT" >>"$LOG" 2>&1
     if wait_for down; then notify "Disconnected"; else notify "Still connected. Log: $LOG"; return 1; fi
@@ -106,7 +117,8 @@ do_info() {
             local hs; hs=$(sudo -n wg show "$iface" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
             [ -n "$hs" ] && [ "$hs" != 0 ] && hs_ago=$(( $(date +%s) - hs ))
         fi
-        if systemctl is-active --quiet "$WG_UNIT" 2>/dev/null; then via="wg-quick"; else via="Proton CLI"; fi
+        if [ "$iface" = sakura-vpn ]; then via="Sakura · $(sakura_profile)"
+        elif systemctl is-active --quiet "$WG_UNIT" 2>/dev/null; then via="wg-quick"; else via="Proton CLI"; fi
     fi
 
     # default route (main table: shows the real uplink even with a full tunnel)
