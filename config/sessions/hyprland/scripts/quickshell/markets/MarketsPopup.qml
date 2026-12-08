@@ -55,20 +55,21 @@ Item {
     property string updated: ""
 
     readonly property var cur: (coins.length > 0 && selected < coins.length) ? coins[selected] : null
+    readonly property string sym: coins.length > 0 && coins[0].sym ? coins[0].sym : "$"
 
     function upColor(c) { return Number(c) >= 0 ? window.green : window.red; }
 
     function price(p) {
         p = Number(p) || 0;
         let d = p >= 1000 ? 2 : (p >= 1 ? 2 : 5);
-        return "$" + p.toLocaleString(Qt.locale("en_US"), 'f', d);
+        return window.sym + p.toLocaleString(Qt.locale("en_US"), 'f', d);
     }
     function big(n) {
         n = Number(n) || 0;
-        if (n >= 1e12) return "$" + (n / 1e12).toFixed(2) + "T";
-        if (n >= 1e9)  return "$" + (n / 1e9).toFixed(2) + "B";
-        if (n >= 1e6)  return "$" + (n / 1e6).toFixed(2) + "M";
-        return "$" + n.toLocaleString(Qt.locale("en_US"), 'f', 0);
+        if (n >= 1e12) return window.sym + (n / 1e12).toFixed(2) + "T";
+        if (n >= 1e9)  return window.sym + (n / 1e9).toFixed(2) + "B";
+        if (n >= 1e6)  return window.sym + (n / 1e6).toFixed(2) + "M";
+        return window.sym + n.toLocaleString(Qt.locale("en_US"), 'f', 0);
     }
     function num(n) {
         n = Number(n) || 0;

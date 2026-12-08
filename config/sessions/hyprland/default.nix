@@ -59,5 +59,7 @@
   home.activation.copyHyprConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
       ${pkgs.rsync}/bin/rsync -a --update /etc/nixos/config/sessions/hyprland/config/ $HOME/.config/hypr/config/
       chmod -R u+w $HOME/.config/hypr/config
+      # Sakura's look file must exist before Hyprland reads hyprland.conf
+      [ -f $HOME/.config/hypr/sakura-look.conf ] || echo "# Made by Sakura settings (Appearance)" > $HOME/.config/hypr/sakura-look.conf
   '';
 }

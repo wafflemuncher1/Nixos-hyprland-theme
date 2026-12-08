@@ -101,16 +101,32 @@ Item {
     readonly property string iMail:    ic(0xF01EE)
     readonly property string iUpdate:  ic(0xF06B0)
     readonly property string iLinux:   ic(0xF033D)
+    readonly property string iPalette: ic(0xF03D8)
+    readonly property string iBar:     ic(0xF0D99)
+    readonly property string iChart:   ic(0xF0128)
+    readonly property string iUp:      ic(0xF005D)
+    readonly property string iDownA:   ic(0xF0045)
+    readonly property string iBell:    ic(0xF009A)
+    readonly property string iWindow:  ic(0xF05B2)
+    readonly property string iBlur:    ic(0xF00B5)
+    readonly property string iMotion:  ic(0xF0B5F)
+    readonly property string iResize:  ic(0xF0A6C)
+    readonly property string iWall:    ic(0xF0E09)
+    readonly property string iGrid:    ic(0xF0570)
+    readonly property string iMusic:   ic(0xF075A)
 
     // -------------------------------------------------------------------------
     // STATE
     // -------------------------------------------------------------------------
     readonly property int pHome: 0
     readonly property int pProfile: 1
-    readonly property int pApps: 2
-    readonly property int pKeys: 3
-    readonly property int pSystem: 4
-    readonly property var pageKeys: ["home", "profile", "apps", "keys", "system"]
+    readonly property int pLook: 2
+    readonly property int pBar: 3
+    readonly property int pApps: 4
+    readonly property int pMarkets: 5
+    readonly property int pKeys: 6
+    readonly property int pSystem: 7
+    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "apps", "markets", "keys", "system"]
     property int tab: pHome
     function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
     onActiveModeChanged: goTo(activeMode)
@@ -168,9 +184,18 @@ Item {
         { title: "Profile",    icon: iUser,   group: "YOU",
           sub: "Your name, picture and GitHub identity. Kept private on this computer.",
           keys: "profile me name avatar picture photo lock screen github git email username" },
-        { title: "Apps",       icon: iApps,   group: "SOFTWARE",
+        { title: "Appearance", icon: iPalette, group: "LOOK",
+          sub: "Colors, size, window gaps, rounding, blur and animations. Changes show instantly.",
+          keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed" },
+        { title: "Bar",        icon: iBar,    group: "LOOK",
+          sub: "What shows in your top bar. Changes show instantly.",
+          keys: "bar topbar top panel clock time 24 hour seconds workspaces media music vpn crypto ticker modules" },
+        { title: "Apps",       icon: iApps,   group: "APPS",
           sub: "Add or remove apps. They install the next time you apply changes.",
           keys: "apps app install programs software packages add remove uninstall browser chrome firefox discord" },
+        { title: "Markets",    icon: iChart,  group: "APPS",
+          sub: "Your crypto watchlist, currency and price alerts.",
+          keys: "markets crypto coins bitcoin btc eth monero xmr watchlist ticker price alerts currency usd eur" },
         { title: "Keys & VPN", icon: iKey,    group: "PRIVACY",
           sub: "VPN profiles and private keys. Stored root-only, never pushed to GitHub.",
           keys: "keys key vpn proton wireguard mullvad secrets api token password nextdns privacy" },
@@ -342,6 +367,125 @@ Item {
     }
     function startUpdate() { startTask(["sakura", "update"], "update"); }
 
+    // ---- appearance / bar / markets state ----
+    property var look: ({})
+    property var theme: ({ mode: "wallpaper", accent: "#f5c2e7", style: "tonal-spot" })
+    property var ui: ({ uiScale: 1, workspaceCount: 8, bar: {} })
+    property var watchlist: []
+    property var coinData: ({})
+    property var coinResults: []
+    property bool coinSearching: false
+    property var markets: ({ currency: "usd", alerts: [] })
+    property string alertCoin: ""
+    property string alertType: "above"
+    readonly property var bar: ui.bar || ({})
+
+    readonly property var accentSwatches: ["#f5c2e7", "#cba6f7", "#89b4fa", "#74c7ec", "#94e2d5", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8"]
+    readonly property var styles: [
+        { key: "tonal-spot", label: "Soft" }, { key: "vibrant", label: "Vivid" }, { key: "expressive", label: "Bold" },
+        { key: "fidelity", label: "True" }, { key: "rainbow", label: "Rainbow" }, { key: "monochrome", label: "Mono" }
+    ]
+    readonly property var currencies: [
+        { key: "usd", label: "$ USD" }, { key: "eur", label: "€ EUR" }, { key: "gbp", label: "£ GBP" }, { key: "cad", label: "C$ CAD" },
+        { key: "aud", label: "A$ AUD" }, { key: "jpy", label: "¥ JPY" }, { key: "chf", label: "CHF" }, { key: "inr", label: "₹ INR" }
+    ]
+
+    // One queue for quick-fire changes (stepper clicks, toggles) so none get dropped.
+    property var queue: []
+    Cmd { id: queueCmd }
+    function enqueue(args, done) {
+        let q = queue.slice(); q.push({ args: args, done: done || null }); queue = q;
+        pumpQueue();
+    }
+    function pumpQueue() {
+        if (queueCmd.running || queue.length === 0) return;
+        let job = queue[0];
+        queueCmd.go(job.args, (code, out, err) => {
+            queue = queue.slice(1);
+            if (code !== 0) toast(niceErr(out, err, "That didn't work"), true);
+            if (job.done) job.done(code, out, err);
+            pumpQueue();
+        });
+    }
+
+    Cmd { id: lookCmd }
+    Cmd { id: themeCmd }
+    Cmd { id: uiCmd }
+    Cmd { id: watchCmd }
+    Cmd { id: pricesCmd }
+    Cmd { id: coinSearchCmd }
+    Cmd { id: marketsCmd }
+    function refreshLook() {
+        lookCmd.go(["sakura", "look", "get"], (c, out) => { try { look = JSON.parse(out); } catch (e) {} });
+        themeCmd.go(["sakura", "theme", "get"], (c, out) => { try { theme = JSON.parse(out); } catch (e) {} });
+    }
+    function refreshUi() {
+        uiCmd.go(["sakura", "ui", "get"], (c, out) => { try { ui = JSON.parse(out); } catch (e) {} });
+    }
+    function refreshMarkets() {
+        watchCmd.go(["sakura", "coins", "list"], (c, out) => {
+            try { watchlist = JSON.parse(out); if (alertCoin === "" && watchlist.length) alertCoin = watchlist[0]; } catch (e) {}
+        });
+        marketsCmd.go(["sakura", "markets", "get"], (c, out) => { try { markets = JSON.parse(out); } catch (e) {} });
+        pricesCmd.go(["bash", "-c", "bash ~/.config/hypr/scripts/quickshell/markets/crypto.sh coins"], (c, out) => {
+            try { let m = {}; JSON.parse(out).forEach(x => m[x.id] = x); coinData = m; } catch (e) {}
+        });
+    }
+
+    function setLook(k, v) {
+        let l = Object.assign({}, look); l[k] = v; look = l;          // show it right away
+        enqueue(["sakura", "look", "set", k, String(v)], (code) => { if (code !== 0) refreshLook(); });
+    }
+    function resetLook() { enqueue(["sakura", "look", "reset"], () => { refreshLook(); toast("Back to the default look"); }); }
+    function setTheme(kind, v) {
+        let t = Object.assign({}, theme);
+        if (kind === "accent") { t.accent = v; t.mode = "accent"; } else t[kind] = v;
+        theme = t;
+        toast("Updating colors…");
+        enqueue(["sakura", "theme", kind, v], (code) => { if (code === 0) toast("Colors updated"); else refreshLook(); });
+    }
+    function setUi(k, v) {
+        let u = JSON.parse(JSON.stringify(ui));
+        if (k.startsWith("bar.")) { u.bar = u.bar || {}; u.bar[k.slice(4)] = v; } else u[k] = v;
+        ui = u;
+        enqueue(["sakura", "ui", "set", k, String(v)], (code) => { if (code !== 0) refreshUi(); });
+    }
+    function searchCoins(q) {
+        q = String(q || "").trim();
+        if (q === "") { coinResults = []; return; }
+        coinSearching = true;
+        coinSearchCmd.go(["sakura", "coins", "search"].concat(q.split(/\s+/)), (c, out) => {
+            coinSearching = false;
+            try { coinResults = JSON.parse(out); } catch (e) { coinResults = []; }
+            if (coinResults.length === 0) toast("No coins found for \"" + q + "\"", true);
+        });
+    }
+    function coinAction(args, msg) {
+        enqueue(["sakura", "coins"].concat(args), (code) => {
+            if (code === 0 && msg) toast(msg);
+            refreshMarkets();
+        });
+    }
+    function setCurrency(cur) {
+        let m = Object.assign({}, markets); m.currency = cur; markets = m;
+        enqueue(["sakura", "markets", "currency", cur], () => refreshMarkets());
+    }
+    function addAlert(value) {
+        value = String(value || "").trim().replace(/[$,%€£¥]/g, "");
+        if (alertCoin === "" || value === "" || isNaN(Number(value))) { toast("Pick a coin and type a number", true); return; }
+        enqueue(["sakura", "markets", "alert-add", alertCoin, alertType, value], (code) => {
+            if (code === 0) { toast("Alert set"); alertValue.text = ""; }
+            refreshMarkets();
+        });
+    }
+    function removeAlert(id) { enqueue(["sakura", "markets", "alert-remove", id], () => refreshMarkets()); }
+    function coinSym(id) { let d = coinData[id]; return d ? d.symbol : String(id).toUpperCase().slice(0, 5); }
+    function money(p, sym) {
+        p = Number(p) || 0;
+        let d = p >= 1000 ? 0 : (p >= 1 ? 2 : 5);
+        return (sym || "$") + p.toLocaleString(Qt.locale("en_US"), 'f', d);
+    }
+
     // ---- actions ----
     function search(q) {
         q = String(q || "").trim();
@@ -441,15 +585,19 @@ Item {
     Cmd { id: sudoCmd }
     Timer { interval: 2000; running: window.tab === window.pHome; repeat: true; triggeredOnStart: true; onTriggered: window.refreshLive() }
     Timer { interval: 60000; running: window.tab === window.pHome; repeat: true; onTriggered: window.refreshSys() }
+    Timer { interval: 30000; running: window.tab === window.pMarkets; repeat: true; triggeredOnStart: true; onTriggered: window.refreshMarkets() }
     Component.onCompleted: {
         if (widgetArg !== "") goTo(widgetArg);
         activeMode = pageKeys[tab];
-        refreshSys(); refreshProfile();
+        refreshSys(); refreshProfile(); refreshLook(); refreshUi();
         refreshApps(); refreshGens();
         sudoCmd.go(["sakura", "can-sudo"], (code, out) => { window.canSudo = out.trim() === "yes"; });
     }
     onTabChanged: {
         activeMode = pageKeys[tab];
+        if (tab === pLook) { refreshLook(); refreshUi(); }
+        if (tab === pBar) { refreshUi(); refreshMarkets(); }
+        if (tab === pMarkets) { refreshMarkets(); refreshUi(); }
         if (tab === pSystem) { refreshLog(); refreshGens(); }
         if (tab === pProfile) refreshAvatars();
         if (tab === pHome) refreshSys();
@@ -650,6 +798,117 @@ Item {
                 Text { Layout.fillWidth: true; elide: Text.ElideRight; text: tile.value; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: tile.valueColor }
             }
         }
+    }
+
+    component Toggle: Rectangle {
+        id: tg
+        property bool checked: false
+        signal toggled(bool on)
+        implicitWidth: window.s(44); implicitHeight: window.s(24)
+        radius: height / 2
+        color: tg.checked ? window.pink : window.alpha(window.surface2, 0.8)
+        opacity: tg.enabled ? 1 : 0.4
+        Behavior on color { ColorAnimation { duration: 160 } }
+        Rectangle {
+            width: tg.height - window.s(6); height: width; radius: width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            x: tg.checked ? tg.width - width - window.s(3) : window.s(3)
+            color: tg.checked ? window.crust : window.text
+            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: tg.enabled; onClicked: tg.toggled(!tg.checked) }
+    }
+
+    component Stepper: RowLayout {
+        id: st
+        property real value: 0
+        property real from: 0
+        property real to: 10
+        property real stepSize: 1
+        property string suffix: ""
+        property int decimals: 0
+        property real displayScale: 1          // e.g. 100 to show 1.15 as "115"
+        signal moved(real v)
+        spacing: window.s(6)
+        opacity: st.enabled ? 1 : 0.4
+        function nudge(dir) {
+            let v = Math.round((st.value + dir * st.stepSize) * 1000) / 1000;
+            v = Math.max(st.from, Math.min(st.to, v));
+            if (v !== st.value) st.moved(v);
+        }
+        Rectangle {
+            Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); radius: window.s(9)
+            color: minusMa.containsMouse ? window.alpha(window.pink, 0.25) : window.alpha(window.surface1, 0.6)
+            Text { anchors.centerIn: parent; text: "−"; font.family: "JetBrains Mono"; font.pixelSize: window.s(16); font.weight: Font.Black; color: window.text }
+            MouseArea { id: minusMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: st.enabled; onClicked: st.nudge(-1); onPressAndHold: st.nudge(-5) }
+        }
+        Text {
+            Layout.preferredWidth: window.s(58)
+            horizontalAlignment: Text.AlignHCenter
+            text: (st.value * st.displayScale).toFixed(st.decimals) + st.suffix
+            font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text
+        }
+        Rectangle {
+            Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); radius: window.s(9)
+            color: plusMa.containsMouse ? window.alpha(window.pink, 0.25) : window.alpha(window.surface1, 0.6)
+            Text { anchors.centerIn: parent; text: "+"; font.family: "JetBrains Mono"; font.pixelSize: window.s(16); font.weight: Font.Black; color: window.text }
+            MouseArea { id: plusMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: st.enabled; onClicked: st.nudge(1); onPressAndHold: st.nudge(5) }
+        }
+    }
+
+    component Segmented: Rectangle {
+        id: seg
+        property var options: []               // [{key, label}]
+        property string current: ""
+        property color tint: window.pink
+        signal picked(string key)
+        implicitWidth: segRow.implicitWidth + window.s(8)
+        implicitHeight: window.s(34)
+        radius: window.s(11)
+        color: window.alpha(window.surface1, 0.45)
+        opacity: seg.enabled ? 1 : 0.4
+        Row {
+            id: segRow
+            anchors.centerIn: parent
+            spacing: window.s(2)
+            Repeater {
+                model: seg.options
+                delegate: Rectangle {
+                    id: opt
+                    required property var modelData
+                    readonly property bool on: seg.current === modelData.key
+                    width: optT.implicitWidth + window.s(22); height: window.s(28)
+                    radius: window.s(9)
+                    color: opt.on ? seg.tint : (optMa.containsMouse ? window.alpha(window.surface2, 0.6) : "transparent")
+                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Text {
+                        id: optT
+                        anchors.centerIn: parent
+                        text: opt.modelData.label
+                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black
+                        color: opt.on ? window.crust : window.subtext1
+                    }
+                    MouseArea { id: optMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: seg.enabled; onClicked: seg.picked(opt.modelData.key) }
+                }
+            }
+        }
+    }
+
+    component SettingRow: RowLayout {
+        id: sr
+        default property alias control: slot.data
+        property string label: ""
+        property string sub: ""
+        Layout.fillWidth: true
+        spacing: window.s(14)
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: window.s(1)
+            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: sr.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+            Text { visible: sr.sub !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: sr.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+        }
+        RowLayout { id: slot; spacing: window.s(6) }
     }
 
     component Gauge: Rectangle {
@@ -902,7 +1161,7 @@ Item {
                                   spacing: window.s(4)
                                   Text {
                                     visible: navWrap.modelData.group !== "" && (navWrap.index === 0 || window.pages[navWrap.index - 1].group !== navWrap.modelData.group)
-                                    Layout.topMargin: window.s(8)
+                                    Layout.topMargin: window.s(5)
                                     Layout.leftMargin: window.s(14)
                                     text: navWrap.modelData.group
                                     font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black
@@ -917,8 +1176,8 @@ Item {
                                     readonly property string q: navSearch.text.trim().toLowerCase()
                                     readonly property bool match: q === "" || modelData.keys.indexOf(q) !== -1 || modelData.title.toLowerCase().indexOf(q) !== -1
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(44)
-                                    radius: window.s(12)
+                                    Layout.preferredHeight: window.s(38)
+                                    radius: window.s(11)
                                     opacity: match ? 1 : 0.3
                                     color: active ? window.alpha(window.pink, 0.16) : (navMa.containsMouse ? window.alpha(window.surface1, 0.45) : "transparent")
                                     Behavior on color { ColorAnimation { duration: 160 } }
@@ -1449,6 +1708,569 @@ Item {
                                             Layout.fillWidth: true; wrapMode: Text.WordWrap
                                             text: "Your profile lives in ~/.config/sakura on this computer only. It's outside your config folder, so it never ends up on GitHub.\nUsername: " + (window.profile.user || "…") + "   ·   Computer name: " + (window.profile.host || "…")
                                             font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // APPEARANCE
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pLook
+
+                            Flickable {
+                                id: lookLeftFlick
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: lookLeft.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: lookLeft
+                                    width: lookLeftFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Colors"
+                                        icon: window.iPalette
+                                        subtitle: "Your whole desktop (bar, popups, terminal, Discord) is colored from one source."
+
+                                        SettingRow {
+                                            label: "Colors come from"
+                                            Segmented {
+                                                options: [{ key: "wallpaper", label: "Wallpaper" }, { key: "accent", label: "My color" }]
+                                                current: window.theme.mode
+                                                onPicked: key => window.setTheme("mode", key)
+                                            }
+                                        }
+
+                                        Text {
+                                            text: "PICK A COLOR"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(9)
+                                            Repeater {
+                                                model: window.accentSwatches
+                                                delegate: Rectangle {
+                                                    id: sw
+                                                    required property var modelData
+                                                    readonly property bool on: window.theme.mode === "accent" && window.theme.accent === modelData
+                                                    width: window.s(34); height: width; radius: width / 2
+                                                    color: sw.modelData
+                                                    border.width: sw.on ? window.s(3) : (swMa.containsMouse ? window.s(2) : 0)
+                                                    border.color: window.text
+                                                    scale: swMa.containsMouse ? 1.1 : 1
+                                                    Behavior on scale { NumberAnimation { duration: 150 } }
+                                                    Text { visible: sw.on; anchors.centerIn: parent; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.crust }
+                                                    MouseArea { id: swMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("accent", sw.modelData) }
+                                                }
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            Rectangle {
+                                                Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(40); radius: window.s(12)
+                                                color: /^#[0-9a-fA-F]{6}$/.test(hexField.text.trim()) ? hexField.text.trim() : window.theme.accent
+                                                border.width: 1; border.color: window.alpha(window.text, 0.15)
+                                            }
+                                            Field {
+                                                id: hexField
+                                                Layout.fillWidth: true
+                                                placeholder: "Any color, like " + window.theme.accent
+                                                onAccepted: if (/^#[0-9a-fA-F]{6}$/.test(text.trim())) window.setTheme("accent", text.trim().toLowerCase())
+                                            }
+                                            Btn {
+                                                label: "Use"
+                                                enabled: /^#[0-9a-fA-F]{6}$/.test(hexField.text.trim())
+                                                onClicked: window.setTheme("accent", hexField.text.trim().toLowerCase())
+                                            }
+                                        }
+
+                                        Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
+                                        Text { text: "STYLE"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(7)
+                                            Repeater {
+                                                model: window.styles
+                                                delegate: Rectangle {
+                                                    id: sty
+                                                    required property var modelData
+                                                    readonly property bool on: window.theme.style === modelData.key
+                                                    height: window.s(32); width: styT.implicitWidth + window.s(24); radius: height / 2
+                                                    color: sty.on ? window.pink : (styMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.55))
+                                                    Text { id: styT; anchors.centerIn: parent; text: sty.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: sty.on ? window.crust : window.text }
+                                                    MouseArea { id: styMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("style", sty.modelData.key) }
+                                                }
+                                            }
+                                        }
+
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            label: "Change wallpaper"
+                                            icon: window.iWall
+                                            tint: window.mauve
+                                            onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"])
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Size"
+                                        icon: window.iResize
+                                        tint: window.peach
+                                        SettingRow {
+                                            label: "Interface size"
+                                            sub: "Bar, popups and this window. Takes a second to resize."
+                                            Stepper {
+                                                value: Number(window.ui.uiScale || 1)
+                                                from: 0.6; to: 1.6; stepSize: 0.05
+                                                displayScale: 100; suffix: "%"
+                                                onMoved: v => window.setUi("uiScale", v)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flickable {
+                                id: lookRightFlick
+                                Layout.preferredWidth: window.s(400)
+                                Layout.maximumWidth: window.s(400)
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: lookRight.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: lookRight
+                                    width: lookRightFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Windows"
+                                        icon: window.iWindow
+                                        tint: window.blue
+                                        SettingRow { label: "Gap between windows"; Stepper { value: window.look.gaps_in || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("gaps_in", v) } }
+                                        SettingRow { label: "Gap to screen edge"; Stepper { value: window.look.gaps_out || 0; from: 0; to: 60; suffix: "px"; onMoved: v => window.setLook("gaps_out", v) } }
+                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
+                                        SettingRow { label: "Corner rounding"; Stepper { value: window.look.rounding || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("rounding", v) } }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Effects"
+                                        icon: window.iBlur
+                                        tint: window.mauve
+                                        SettingRow { label: "Blur behind windows"; sub: "Looks best with see-through apps"; Toggle { checked: window.look.blur === true; onToggled: on => window.setLook("blur", on) } }
+                                        SettingRow { label: "Blur strength"; Stepper { enabled: window.look.blur === true; value: window.look.blur_size || 6; from: 1; to: 12; onMoved: v => window.setLook("blur_size", v) } }
+                                        SettingRow { label: "Unfocused windows"; sub: "How see-through windows you're not using are"; Stepper { value: window.look.inactive_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("inactive_opacity", v) } }
+                                        SettingRow { label: "Shadows"; Toggle { checked: window.look.shadow === true; onToggled: on => window.setLook("shadow", on) } }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Motion"
+                                        icon: window.iMotion
+                                        tint: window.teal
+                                        SettingRow { label: "Animations"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
+                                        SettingRow {
+                                            label: "Speed"
+                                            Segmented {
+                                                enabled: window.look.animations !== false
+                                                tint: window.teal
+                                                options: [{ key: "fast", label: "Fast" }, { key: "normal", label: "Normal" }, { key: "relaxed", label: "Relaxed" }]
+                                                current: window.look.anim_speed || "normal"
+                                                onPicked: key => window.setLook("anim_speed", key)
+                                            }
+                                        }
+                                    }
+
+                                    Btn {
+                                        Layout.fillWidth: true
+                                        label: "Reset look to default"
+                                        icon: window.iRestore
+                                        tint: window.red
+                                        confirm: true
+                                        confirmLabel: "Click again to reset"
+                                        onClicked: window.resetLook()
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // BAR
+                        // =====================================================
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: window.s(14)
+                            visible: window.tab === window.pBar
+
+                            // live preview of your bar
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: window.s(66)
+                                radius: window.s(16)
+                                color: window.alpha(window.crust, 0.7)
+                                border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                component Pill: Rectangle {
+                                    property alias text: pt.text
+                                    property color fg: window.text
+                                    height: window.s(30); width: pt.implicitWidth + window.s(20); radius: window.s(9)
+                                    color: window.alpha(window.base, 0.95)
+                                    border.width: 1; border.color: window.alpha(window.text, 0.06)
+                                    Text { id: pt; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: parent.fg }
+                                }
+
+                                Item {
+                                    anchors.fill: parent
+                                    anchors.margins: window.s(18)
+                                    Row {
+                                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                        spacing: window.s(5)
+                                        Pill { text: { let a = []; for (let i = 1; i <= Math.min(window.ui.workspaceCount || 8, 10); i++) a.push(i); return a.join(" "); } }
+                                        Pill { visible: window.bar.showMedia !== false; text: "♪ now playing"; fg: window.subtext1 }
+                                    }
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: window.s(5)
+                                        Pill {
+                                            fg: window.blue
+                                            text: Qt.formatDateTime(previewClock.now, window.bar.clock24h ? (window.bar.clockSeconds === false ? "HH:mm" : "HH:mm:ss") : (window.bar.clockSeconds === false ? "h:mm AP" : "h:mm:ss AP"))
+                                                  + ((window.bar.showCrypto !== false && (window.bar.coins === undefined ? 3 : window.bar.coins) > 0)
+                                                     ? "  │  " + window.watchlist.slice(0, window.bar.coins === undefined ? 3 : window.bar.coins).map(c => window.coinSym(c)).join("  ")
+                                                     : "")
+                                        }
+                                        Pill { visible: window.bar.showVpn !== false; text: "VPN"; fg: window.green }
+                                    }
+                                    Row {
+                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                        spacing: window.s(5)
+                                        Pill { text: "wifi  vol  bat"; fg: window.subtext0 }
+                                    }
+                                    Timer { id: previewClock; property var now: new Date(); interval: 1000; running: window.tab === window.pBar; repeat: true; onTriggered: now = new Date() }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: false
+                                Layout.alignment: Qt.AlignTop
+                                spacing: window.s(16)
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: false
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(14)
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Show in the bar"
+                                        icon: window.iBar
+                                        SettingRow { label: "Music player"; sub: "Only shows while something is playing"; Toggle { checked: window.bar.showMedia !== false; onToggled: on => window.setUi("bar.showMedia", on) } }
+                                        SettingRow { label: "Crypto ticker"; sub: "Next to the clock"; Toggle { checked: window.bar.showCrypto !== false; onToggled: on => window.setUi("bar.showCrypto", on) } }
+                                        SettingRow { label: "VPN button"; Toggle { checked: window.bar.showVpn !== false; onToggled: on => window.setUi("bar.showVpn", on) } }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Clock"
+                                        icon: window.iClock
+                                        tint: window.blue
+                                        SettingRow { label: "24-hour time"; sub: "14:30 instead of 2:30 PM"; Toggle { checked: window.bar.clock24h === true; onToggled: on => window.setUi("bar.clock24h", on) } }
+                                        SettingRow { label: "Show seconds"; Toggle { checked: window.bar.clockSeconds !== false; onToggled: on => window.setUi("bar.clockSeconds", on) } }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.preferredWidth: window.s(400)
+                                    Layout.maximumWidth: window.s(400)
+                                    Layout.fillWidth: false
+                                    Layout.fillHeight: false
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(14)
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Workspaces"
+                                        icon: window.iGrid
+                                        tint: window.mauve
+                                        SettingRow { label: "How many"; sub: "Buttons on the left of your bar"; Stepper { value: window.ui.workspaceCount || 8; from: 1; to: 10; onMoved: v => window.setUi("workspaceCount", v) } }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Crypto in the bar"
+                                        icon: window.iChart
+                                        tint: window.peach
+                                        SettingRow {
+                                            label: "Coins shown"
+                                            sub: "The first ones in your watchlist"
+                                            Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                        }
+                                        Btn { Layout.fillWidth: true; label: "Pick which coins"; icon: window.iChart; tint: window.peach; onClicked: window.tab = window.pMarkets }
+                                    }
+                                }
+                            }
+                            Item { Layout.fillHeight: true }
+                        }
+
+                        // =====================================================
+                        // MARKETS
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pMarkets
+
+                            // ---- watchlist ----
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                spacing: window.s(12)
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(10)
+                                    Field {
+                                        id: coinSearch
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(44)
+                                        icon: window.iSearch
+                                        placeholder: "Add a coin… (monero, pepe, chainlink)"
+                                        onAccepted: window.searchCoins(text)
+                                        onTextChanged: if (text.trim() === "") window.coinResults = []
+                                    }
+                                    Btn {
+                                        Layout.preferredHeight: window.s(44)
+                                        primary: true
+                                        label: window.coinResults.length ? "Done" : "Search"
+                                        busy: window.coinSearching
+                                        enabled: coinSearch.text.trim() !== "" || window.coinResults.length > 0
+                                        onClicked: { if (window.coinResults.length) { window.coinResults = []; coinSearch.text = ""; } else window.searchCoins(coinSearch.text); }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    radius: window.s(16)
+                                    color: window.alpha(window.surface0, 0.3)
+                                    border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                    // search results
+                                    ListView {
+                                        id: coinResultsList
+                                        anchors.fill: parent; anchors.margins: window.s(8)
+                                        visible: window.coinResults.length > 0
+                                        clip: true; spacing: window.s(3)
+                                        model: window.coinResults
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        delegate: Rectangle {
+                                            id: cr
+                                            required property var modelData
+                                            readonly property bool have: window.watchlist.indexOf(modelData.id) !== -1
+                                            width: coinResultsList.width - window.s(8); height: window.s(54); radius: window.s(11)
+                                            color: crMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                            MouseArea { id: crMa; anchors.fill: parent; hoverEnabled: true }
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(10)
+                                                spacing: window.s(12)
+                                                Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: cr.modelData.thumb || ""; initial: cr.modelData.symbol.charAt(0); ring: window.peach }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
+                                                    Text { text: cr.modelData.symbol + "  " + cr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Text { text: cr.modelData.rank ? ("rank #" + cr.modelData.rank) : "unranked"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                }
+                                                Btn {
+                                                    label: cr.have ? "Added" : "Add"; icon: cr.have ? window.iCheck : window.iPlus
+                                                    primary: !cr.have; tint: cr.have ? window.green : window.pink
+                                                    enabled: !cr.have
+                                                    onClicked: window.coinAction(["add", cr.modelData.id], "Added " + cr.modelData.symbol)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // watchlist
+                                    ListView {
+                                        id: watchList
+                                        anchors.fill: parent; anchors.margins: window.s(8)
+                                        visible: window.coinResults.length === 0
+                                        clip: true; spacing: window.s(3)
+                                        model: window.watchlist
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        header: Item {
+                                            width: watchList.width; height: window.s(30)
+                                            Text {
+                                                anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.verticalCenter: parent.verticalCenter
+                                                text: "YOUR WATCHLIST (" + window.watchlist.length + ")  ·  top " + (window.bar.coins === undefined ? 3 : window.bar.coins) + " show in the bar"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                        }
+                                        delegate: Rectangle {
+                                            id: wc
+                                            required property var modelData
+                                            required property int index
+                                            readonly property var d: window.coinData[modelData] || null
+                                            readonly property bool inBar: window.bar.showCrypto !== false && index < (window.bar.coins === undefined ? 3 : window.bar.coins)
+                                            readonly property bool up: wc.d ? Number(wc.d.ch24h) >= 0 : true
+                                            width: watchList.width - window.s(8); height: window.s(56); radius: window.s(11)
+                                            color: wcMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                            MouseArea { id: wcMa; anchors.fill: parent; hoverEnabled: true }
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
+                                                spacing: window.s(12)
+                                                Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: wc.d ? (wc.d.image || "") : ""; initial: window.coinSym(wc.modelData).charAt(0); ring: wc.inBar ? window.pink : window.overlay0 }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
+                                                    RowLayout {
+                                                        spacing: window.s(7)
+                                                        Text { text: window.coinSym(wc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                        Rectangle {
+                                                            visible: wc.inBar
+                                                            implicitWidth: inBarT.implicitWidth + window.s(10); implicitHeight: window.s(17); radius: height / 2
+                                                            color: window.alpha(window.pink, 0.2)
+                                                            Text { id: inBarT; anchors.centerIn: parent; text: "in bar"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.pink }
+                                                        }
+                                                    }
+                                                    Text { text: wc.d ? wc.d.name : wc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: false
+                                                    Layout.preferredWidth: window.s(120)
+                                                    spacing: 0
+                                                    Text { Layout.alignment: Qt.AlignRight; text: wc.d ? window.money(wc.d.price, wc.d.sym) : "…"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                    Text { Layout.alignment: Qt.AlignRight; visible: wc.d !== null; text: wc.d ? ((wc.up ? "▲ " : "▼ ") + Math.abs(Number(wc.d.ch24h)).toFixed(2) + "%") : ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: wc.up ? window.green : window.red }
+                                                }
+                                                Item { Layout.preferredWidth: window.s(4) }
+                                                Btn { icon: window.iUp; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index > 0; onClicked: window.coinAction(["move", wc.modelData, "up"], "") }
+                                                Btn { icon: window.iDownA; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index < window.watchlist.length - 1; onClicked: window.coinAction(["move", wc.modelData, "down"], "") }
+                                                Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); confirm: true; confirmLabel: "?"; onClicked: window.coinAction(["remove", wc.modelData], "Removed " + window.coinSym(wc.modelData)) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ---- settings + alerts ----
+                            Flickable {
+                                id: mkFlick
+                                Layout.preferredWidth: window.s(360)
+                                Layout.maximumWidth: window.s(360)
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: mkCol.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: mkCol
+                                    width: mkFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Currency"
+                                        icon: window.iChart
+                                        tint: window.green
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: window.currencies
+                                                delegate: Rectangle {
+                                                    id: cu
+                                                    required property var modelData
+                                                    readonly property bool on: (window.markets.currency || "usd") === modelData.key
+                                                    height: window.s(30); width: cuT.implicitWidth + window.s(20); radius: height / 2
+                                                    color: cu.on ? window.green : (cuMa.containsMouse ? window.alpha(window.green, 0.2) : window.alpha(window.surface1, 0.55))
+                                                    Text { id: cuT; anchors.centerIn: parent; text: cu.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cu.on ? window.crust : window.text }
+                                                    MouseArea { id: cuMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCurrency(cu.modelData.key) }
+                                                }
+                                            }
+                                        }
+                                        SettingRow {
+                                            label: "Coins in the bar"
+                                            Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Price alerts"
+                                        icon: window.iBell
+                                        tint: window.yellow
+                                        subtitle: "A notification pops up when it happens. Checked every minute while your bar is running."
+
+                                        Repeater {
+                                            model: window.markets.alerts || []
+                                            delegate: RowLayout {
+                                                id: al
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                Text { text: window.iBell; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.yellow }
+                                                Text {
+                                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                                    text: window.coinSym(al.modelData.coin) + (al.modelData.type === "above" ? " goes above " : al.modelData.type === "below" ? " drops below " : " moves ")
+                                                          + (al.modelData.type === "move" ? (al.modelData.value + "% in an hour") : window.money(al.modelData.value, (window.coinData[al.modelData.coin] || {}).sym))
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text
+                                                }
+                                                Btn { icon: window.iDelete; tint: window.red; implicitWidth: window.s(32); onClicked: window.removeAlert(al.modelData.id) }
+                                            }
+                                        }
+                                        Rectangle { visible: (window.markets.alerts || []).length > 0; Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
+
+                                        Text { text: "NEW ALERT"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(5)
+                                            Repeater {
+                                                model: window.watchlist
+                                                delegate: Rectangle {
+                                                    id: ac
+                                                    required property var modelData
+                                                    readonly property bool on: window.alertCoin === modelData
+                                                    height: window.s(26); width: acT.implicitWidth + window.s(16); radius: height / 2
+                                                    color: ac.on ? window.yellow : (acMa.containsMouse ? window.alpha(window.yellow, 0.2) : window.alpha(window.surface1, 0.55))
+                                                    Text { id: acT; anchors.centerIn: parent; text: window.coinSym(ac.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: ac.on ? window.crust : window.text }
+                                                    MouseArea { id: acMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.alertCoin = ac.modelData }
+                                                }
+                                            }
+                                        }
+                                        Segmented {
+                                            tint: window.yellow
+                                            options: [{ key: "above", label: "Goes above" }, { key: "below", label: "Drops below" }, { key: "move", label: "Moves %" }]
+                                            current: window.alertType
+                                            onPicked: key => window.alertType = key
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            Field {
+                                                id: alertValue
+                                                Layout.fillWidth: true
+                                                placeholder: window.alertType === "move" ? "Percent, like 5" : ("Price, now " + ((window.coinData[window.alertCoin] || null) ? window.money(window.coinData[window.alertCoin].price, window.coinData[window.alertCoin].sym) : "…"))
+                                                onAccepted: window.addAlert(text)
+                                            }
+                                            Btn { primary: true; tint: window.yellow; label: "Add"; icon: window.iBell; enabled: alertValue.text.trim() !== ""; onClicked: window.addAlert(alertValue.text) }
                                         }
                                     }
                                 }

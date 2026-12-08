@@ -173,6 +173,14 @@ Variants {
                                     barWindow.showHelpIcon = parsed.topbarHelpIcon;
                                 }
                                 
+                                let bar = parsed.bar || {};
+                                barWindow.showMedia = bar.showMedia !== false;
+                                barWindow.showVpn = bar.showVpn !== false;
+                                barWindow.showCrypto = bar.showCrypto !== false;
+                                barWindow.clock24h = bar.clock24h === true;
+                                barWindow.clockSeconds = bar.clockSeconds !== false;
+                                if (bar.coins !== undefined) barWindow.barCoinCount = Math.max(0, Math.min(6, Number(bar.coins) || 0));
+
                                 if (parsed.workspaceCount !== undefined && barWindow.workspaceCount !== parsed.workspaceCount) {
                                     barWindow.workspaceCount = parsed.workspaceCount;
                                     wsDaemon.running = false;
@@ -231,11 +239,17 @@ Variants {
             // crypto ticker (data from markets/crypto.sh)
             property var cryptoCoins: []
             property int barCoinCount: 3     // how many coins show in the bar
+            // bar options (Sakura → Bar), read live from ~/.config/hypr/settings.json
+            property bool showMedia: true
+            property bool showVpn: true
+            property bool showCrypto: true
+            property bool clock24h: false
+            property bool clockSeconds: true
 
-            function fmtPrice(p) {
+            function fmtPrice(p, sym) {
                 p = Number(p) || 0;
                 let d = p >= 1000 ? 0 : (p >= 1 ? 2 : 4);
-                return "$" + p.toLocaleString(Qt.locale("en_US"), 'f', d);
+                return (sym || "$") + p.toLocaleString(Qt.locale("en_US"), 'f', d);
             }
             function fmtPct(c) {
                 c = Number(c) || 0;
@@ -283,7 +297,7 @@ Variants {
                 }
             }
 
-            property bool isMediaActive: barWindow.musicData.status !== "Stopped" && barWindow.musicData.title !== ""
+            property bool isMediaActive: barWindow.showMedia && barWindow.musicData.status !== "Stopped" && barWindow.musicData.title !== ""
             property bool isWifiOn: barWindow.wifiStatus.toLowerCase() === "enabled" || barWindow.wifiStatus.toLowerCase() === "on"
             property bool isBtOn: barWindow.btStatus.toLowerCase() === "enabled" || barWindow.btStatus.toLowerCase() === "on"
             property bool showEthernet: barWindow.ethStatus === "Connected" || (barWindow.isDesktop && !barWindow.isWifiOn)
@@ -584,7 +598,7 @@ Variants {
                 interval: 1000; running: true; repeat: true; triggeredOnStart: true
                 onTriggered: {
                     let d = new Date();
-                    barWindow.timeStr = Qt.formatDateTime(d, "h:mm:ss AP");
+                    barWindow.timeStr = Qt.formatDateTime(d, barWindow.clock24h ? (barWindow.clockSeconds ? "HH:mm:ss" : "HH:mm") : (barWindow.clockSeconds ? "h:mm:ss AP" : "h:mm AP"));
                     barWindow.fullDateStr = Qt.formatDateTime(d, "dddd, MMMM dd");
                     if (barWindow.typeInIndex >= barWindow.fullDateStr.length) {
                         barWindow.typeInIndex = barWindow.fullDateStr.length;
@@ -1051,7 +1065,9 @@ Variants {
                     y: (parent.height - barWindow.barHeight) / 2
                     height: barWindow.barHeight
 
-                    width: vpnLayout.implicitWidth + barWindow.s(28)
+                    width: barWindow.showVpn ? vpnLayout.implicitWidth + barWindow.s(28) : 0
+                    visible: width > 1
+                    clip: true
                     Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutExpo } }
 
                     // sits right up against the right side of the time/crypto box
@@ -1185,19 +1201,20 @@ Variants {
                         }
 
                         Rectangle {
+                            visible: barWindow.showCrypto && barWindow.barCoinCount > 0
                             Layout.preferredWidth: 1; Layout.preferredHeight: barWindow.s(22)
                             color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.12)
                         }
 
                         Text {
-                            visible: barWindow.cryptoCoins.length === 0
+                            visible: barWindow.showCrypto && barWindow.barCoinCount > 0 && barWindow.cryptoCoins.length === 0
                             text: "󰠓  loading markets…"
                             font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(12); font.weight: Font.Bold
                             color: mocha.subtext0
                         }
 
                         Repeater {
-                            model: barWindow.cryptoCoins.slice(0, barWindow.barCoinCount)
+                            model: barWindow.showCrypto ? barWindow.cryptoCoins.slice(0, barWindow.barCoinCount) : []
                             delegate: ColumnLayout {
                                 id: tick
                                 required property var modelData
@@ -1214,7 +1231,7 @@ Variants {
                                     }
                                     Text {
                                         id: priceText
-                                        text: barWindow.fmtPrice(tick.modelData.price)
+                                        text: barWindow.fmtPrice(tick.modelData.price, tick.modelData.sym)
                                         font.family: "JetBrains Mono"; font.pixelSize: barWindow.s(14); font.weight: Font.Black
                                         color: mocha.text
                                         // quick green/red flash when the price updates

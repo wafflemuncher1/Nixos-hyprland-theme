@@ -184,7 +184,7 @@ property int layoutHeight: 0
                         awww img -o "$TARGET_MONITORS" "$DEST_FILE" --transition-type ${randomTransition} --transition-pos 0.5,0.5 --transition-fps 144 --transition-duration 1 >> ${logFile} 2>&1 &
                     fi
                     
-                    ( matugen image "$FINAL_THUMB" || true; bash "$RELOAD_SCRIPT" || true ) &
+                    ( sakura theme wallpaper "$FINAL_THUMB" || { matugen image "$FINAL_THUMB" --source-color-index 0 || true; bash "$RELOAD_SCRIPT" || true; } ) &
                 `;
                 Quickshell.execDetached(["bash", "-c", "pkill -USR1 awww-daemon || awww img " + wallpaperPath]);
             } else {
@@ -226,7 +226,7 @@ property int layoutHeight: 0
                             awww img -o "$TARGET_MONITORS" "$DEST_FILE" --transition-type ${randomTransition} --transition-pos 0.5,0.5 --transition-fps 144 --transition-duration 1 >> ${logFile} 2>&1 &
                         fi
                         
-                        ( matugen image "$FINAL_THUMB" || true; bash "$RELOAD_SCRIPT" || true ) &
+                        ( sakura theme wallpaper "$FINAL_THUMB" || { matugen image "$FINAL_THUMB" --source-color-index 0 || true; bash "$RELOAD_SCRIPT" || true; } ) &
                     fi
                 `;
                 Quickshell.execDetached(["bash", "-c", "pkill -USR1 awww-daemon || awww img " + wallpaperPath]);
@@ -275,7 +275,7 @@ property int layoutHeight: 0
             pkill mpvpaper || true
             
             ${wallpaperCmd}
-            ( matugen image "${escThumb}" || true; bash "${escReload}" || true ) &
+            ( sakura theme wallpaper "${escThumb}" || { matugen image "${escThumb}" --source-color-index 0 || true; bash "${escReload}" || true; } ) &
         `;
         Quickshell.execDetached(["bash", "-c", fullScript]);
     }

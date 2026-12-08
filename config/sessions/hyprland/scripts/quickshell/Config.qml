@@ -225,7 +225,7 @@ Item {
 
     Process {
         id: autostartMigrator
-        command: ["bash", "-c", `grep -E '^\\s*exec-once\\s*=' "${config.hyprDir}/config/autostart.conf" 2>/dev/null | grep -v 'qs_manager.sh toggle guide' | grep -v 'sakura welcome' | sed 's/^\\s*exec-once\\s*=\\s*//'`]
+        command: ["bash", "-c", `grep -E '^\\s*exec-once\\s*=' "${config.hyprDir}/config/autostart.conf" 2>/dev/null | grep -v 'qs_manager.sh toggle guide' | grep -v 'sakura welcome' | grep -v 'sakura look apply' | sed 's/^\\s*exec-once\\s*=\\s*//'`]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {

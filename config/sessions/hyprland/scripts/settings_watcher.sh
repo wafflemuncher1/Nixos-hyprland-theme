@@ -92,6 +92,7 @@ EOF
 
 EOF
             jq -r '.startup[]? | "exec-once = \(.command)"' "$SETTINGS_FILE" >> "$AUTOSTART_CONF"
+            echo "exec-once = sakura look apply" >> "$AUTOSTART_CONF"
             echo "exec-once = sakura welcome" >> "$AUTOSTART_CONF"
             echo "$NEW_STARTUP" > "$CACHE_DIR/startup"
         fi

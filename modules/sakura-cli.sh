@@ -20,9 +20,13 @@ LOCK="$RUN_DIR/rebuild.lock"
 PROFILE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sakura"
 PROFILE="$PROFILE_DIR/profile.json"
 QS_MANAGER="$HOME/.config/hypr/scripts/qs_manager.sh"
+HYPR_SETTINGS="$HOME/.config/hypr/settings.json"
+LOOK_CONF="$HOME/.config/hypr/sakura-look.conf"
+MATUGEN_RELOAD="$HOME/.config/hypr/scripts/quickshell/wallpaper/matugen_reload.sh"
+CRYPTO_CACHE="$RUN_DIR/../qs_crypto"
 
 # settings that apply instantly and never need a rebuild
-RUNTIME_KEYS='["coins","ui","version"]'
+RUNTIME_KEYS='["coins","ui","markets","version"]'
 
 # ---- where the config lives -------------------------------------------------
 find_dir() {
@@ -138,16 +142,35 @@ cmd_coins() {
                 valid_name "$c" || die "'$c' isn't a valid coin id"
                 json_edit --arg c "$c" '.coins = (if ((.coins // []) | index($c)) then .coins else (.coins // []) + [$c] end)'
             done
-            rm -f "${XDG_RUNTIME_DIR:-/tmp}/qs_crypto/coins.json"
+            rm -f "$CRYPTO_CACHE/coins.json"
             jq -c '.coins' "$JSON"
             ;;
         remove|rm)
             [ $# -ge 1 ] || die "usage: sakura coins remove <coingecko-id>"
             local c; for c in "$@"; do json_edit --arg c "$c" '.coins = ((.coins // []) - [$c])'; done
-            rm -f "${XDG_RUNTIME_DIR:-/tmp}/qs_crypto/coins.json"
+            rm -f "$CRYPTO_CACHE/coins.json"
             jq -c '.coins' "$JSON"
             ;;
-        *) die "coins: list | add <id> | remove <id>" ;;
+        search)
+            [ $# -ge 1 ] || die "usage: sakura coins search <name>"
+            local q; q=$(jq -rn --arg q "$*" '$q|@uri')
+            curl -s --max-time 10 "https://api.coingecko.com/api/v3/search?query=$q" \
+              | jq -c '[(.coins // [])[:20][] | {id, name, symbol: (.symbol | ascii_upcase), thumb: (.large // .thumb), rank: .market_cap_rank}]' 2>/dev/null \
+              || echo '[]'
+            ;;
+        move)
+            [ $# -eq 2 ] || die "usage: sakura coins move <id> up|down"
+            case "$2" in up) local d=-1 ;; down) local d=1 ;; *) die "up or down" ;; esac
+            json_edit --arg c "$1" --argjson d "$d" '
+                (.coins // []) as $l | ($l | index($c)) as $i |
+                if $i == null then . else
+                    ($i + $d) as $j |
+                    if $j < 0 or $j >= ($l | length) then . else
+                        .coins = ($l | .[$i] = $l[$j] | .[$j] = $l[$i]) end end'
+            rm -f "$CRYPTO_CACHE/coins.json"
+            jq -c '.coins' "$JSON"
+            ;;
+        *) die "coins: list | search <name> | add <id> | remove <id> | move <id> up|down" ;;
     esac
 }
 
@@ -579,6 +602,247 @@ cmd_profile() {
     esac
 }
 
+# ---- look: gaps, borders, rounding, blur, animations -------------------------
+# Saved in sakura.json (.ui.look), applied live with hyprctl, and written to
+# ~/.config/hypr/sakura-look.conf (sourced last by hyprland.conf) for next login.
+LOOK_DEFAULTS='{"gaps_in":4,"gaps_out":4,"border_size":2,"rounding":4,"blur":false,"blur_size":6,"inactive_opacity":100,"shadow":false,"animations":true,"anim_speed":"normal"}'
+anim_secs() { case "$1" in fast) echo 3 ;; relaxed) echo 8 ;; *) echo 5 ;; esac; }
+
+int_in() {  # value min max
+    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+look_value() {  # key raw -> json value (or dies)
+    case "$1" in
+        gaps_in)          int_in "$2" 0 30 || die "gaps_in: 0-30"; echo "$2" ;;
+        gaps_out)         int_in "$2" 0 60 || die "gaps_out: 0-60"; echo "$2" ;;
+        border_size)      int_in "$2" 0 8 || die "border_size: 0-8"; echo "$2" ;;
+        rounding)         int_in "$2" 0 30 || die "rounding: 0-30"; echo "$2" ;;
+        blur_size)        int_in "$2" 1 12 || die "blur_size: 1-12"; echo "$2" ;;
+        inactive_opacity) int_in "$2" 50 100 || die "inactive_opacity: 50-100"; echo "$2" ;;
+        blur|shadow|animations)
+            case "$2" in true|on|1) echo true ;; false|off|0) echo false ;; *) die "$1: true or false" ;; esac ;;
+        anim_speed)
+            case "$2" in fast|normal|relaxed) echo "\"$2\"" ;; *) die "anim_speed: fast, normal or relaxed" ;; esac ;;
+        *) die "unknown look setting '$1'" ;;
+    esac
+}
+
+look_write_conf() {
+    mkdir -p "$(dirname "$LOOK_CONF")"
+    jq -r '(.ui.look // {}) as $l |
+        def b: if . then "true" else "false" end;
+        def sp: if . == "fast" then 3 elif . == "relaxed" then 8 else 5 end;
+        "# Made by Sakura settings (Appearance). Change it there, not here.",
+        (if ($l | has("gaps_in") or has("gaps_out") or has("border_size")) then
+            "general {",
+            (if $l | has("gaps_in") then "    gaps_in = \($l.gaps_in)" else empty end),
+            (if $l | has("gaps_out") then "    gaps_out = \($l.gaps_out)" else empty end),
+            (if $l | has("border_size") then "    border_size = \($l.border_size)" else empty end),
+            "}" else empty end),
+        (if ($l | has("rounding") or has("inactive_opacity") or has("blur") or has("blur_size") or has("shadow")) then
+            "decoration {",
+            (if $l | has("rounding") then "    rounding = \($l.rounding)" else empty end),
+            (if $l | has("inactive_opacity") then "    inactive_opacity = \($l.inactive_opacity / 100)" else empty end),
+            (if ($l | has("blur") or has("blur_size")) then
+                "    blur {",
+                (if $l | has("blur") then "        enabled = \($l.blur | b)" else empty end),
+                (if $l | has("blur_size") then "        size = \($l.blur_size)\n        passes = 3" else empty end),
+                "    }" else empty end),
+            (if $l | has("shadow") then "    shadow {\n        enabled = \($l.shadow | b)\n    }" else empty end),
+            "}" else empty end),
+        (if ($l | has("animations") or has("anim_speed")) then
+            "animations {",
+            (if $l | has("animations") then "    enabled = \($l.animations | b)" else empty end),
+            (if $l | has("anim_speed") then ($l.anim_speed | sp) as $s |
+                "    animation = windows, 1, \($s), myBezier, popin 80%",
+                "    animation = windowsOut, 1, \($s), myBezier, popin 80%",
+                "    animation = layers, 1, \($s), myBezier, fade",
+                "    animation = fade, 1, \($s), myBezier",
+                "    animation = workspaces, 1, \($s), myBezier, slide" else empty end),
+            "}" else empty end)' "$JSON" > "$LOOK_CONF.tmp" && mv "$LOOK_CONF.tmp" "$LOOK_CONF"
+}
+
+look_apply_live() {
+    command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
+    local batch
+    batch=$(jq -r --argjson d "$LOOK_DEFAULTS" '($d + (.ui.look // {})) as $l |
+        def sp: if . == "fast" then 3 elif . == "relaxed" then 8 else 5 end;
+        [ "keyword general:gaps_in \($l.gaps_in)",
+          "keyword general:gaps_out \($l.gaps_out)",
+          "keyword general:border_size \($l.border_size)",
+          "keyword decoration:rounding \($l.rounding)",
+          "keyword decoration:inactive_opacity \($l.inactive_opacity / 100)",
+          "keyword decoration:blur:enabled \($l.blur)",
+          "keyword decoration:blur:size \($l.blur_size)",
+          "keyword decoration:shadow:enabled \($l.shadow)",
+          "keyword animations:enabled \($l.animations)",
+          (($l.anim_speed | sp) as $s |
+            "keyword animation windows,1,\($s),myBezier,popin 80%",
+            "keyword animation windowsOut,1,\($s),myBezier,popin 80%",
+            "keyword animation layers,1,\($s),myBezier,fade",
+            "keyword animation fade,1,\($s),myBezier",
+            "keyword animation workspaces,1,\($s),myBezier,slide")
+        ] | join(" ; ")' "$JSON")
+    hyprctl --batch "$batch" >/dev/null 2>&1 || true
+}
+
+cmd_look() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) jq -c --argjson d "$LOOK_DEFAULTS" '$d + (.ui.look // {})' "$JSON" ;;
+        set)
+            [ $# -eq 2 ] || die "usage: sakura look set <setting> <value>"
+            local v; v=$(look_value "$1" "$2") || exit 1
+            json_edit --arg k "$1" --argjson v "$v" '.ui.look[$k] = $v'
+            look_write_conf; look_apply_live; echo "applied"
+            ;;
+        apply) look_write_conf; look_apply_live ;;
+        reset)
+            json_edit 'del(.ui.look)'
+            look_write_conf
+            command -v hyprctl >/dev/null && hyprctl reload >/dev/null 2>&1
+            echo "back to defaults"
+            ;;
+        *) die "look: get | set <setting> <value> | apply | reset" ;;
+    esac
+}
+
+# ---- theme: colors from your wallpaper or a color you pick --------------------
+THEME_DEFAULTS='{"mode":"wallpaper","accent":"#f5c2e7","style":"tonal-spot"}'
+
+current_wallpaper() {
+    local w
+    w=$(awww query 2>/dev/null | sed -n 's/.*image: //p' | head -1)
+    [ -n "$w" ] && [ -f "$w" ] && { echo "$w"; return; }
+    [ -f /tmp/lock_bg.png ] && echo /tmp/lock_bg.png
+}
+
+theme_apply() {  # [image]
+    local t mode accent style img
+    t=$(jq -c --argjson d "$THEME_DEFAULTS" '$d + (.ui.theme // {})' "$JSON")
+    mode=$(jq -r .mode <<<"$t"); accent=$(jq -r .accent <<<"$t"); style=$(jq -r .style <<<"$t")
+    command -v matugen >/dev/null || die "matugen isn't installed"
+    if [ "$mode" = "accent" ]; then
+        matugen color hex "$accent" -t "scheme-$style" -q || die "couldn't make colors from $accent"
+    else
+        img="${1:-$(current_wallpaper)}"
+        [ -n "$img" ] && [ -f "$img" ] || die "couldn't find your current wallpaper"
+        # --source-color-index 0: pick the main color without asking (matugen 4
+        # refuses to run without a terminal otherwise)
+        matugen image "$img" -t "scheme-$style" --source-color-index 0 -q \
+          || matugen image "$img" -t "scheme-$style" -q || die "couldn't make colors from your wallpaper"
+    fi
+    [ -f "$MATUGEN_RELOAD" ] && (bash "$MATUGEN_RELOAD" >/dev/null 2>&1 &)
+    return 0
+}
+
+cmd_theme() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) jq -c --argjson d "$THEME_DEFAULTS" '$d + (.ui.theme // {})' "$JSON" ;;
+        mode)
+            case "${1:-}" in wallpaper|accent) ;; *) die "usage: sakura theme mode wallpaper|accent" ;; esac
+            json_edit --arg m "$1" '.ui.theme.mode = $m'; theme_apply; echo "colors updated" ;;
+        accent)
+            [[ "${1:-}" =~ ^#[0-9a-fA-F]{6}$ ]] || die "use a hex color like #f5c2e7"
+            json_edit --arg a "${1,,}" '.ui.theme.accent = $a | .ui.theme.mode = "accent"'; theme_apply; echo "colors updated" ;;
+        style)
+            case "${1:-}" in tonal-spot|vibrant|expressive|rainbow|monochrome|fidelity|fruit-salad|neutral|content) ;;
+                *) die "styles: tonal-spot vibrant expressive rainbow monochrome fidelity fruit-salad neutral content" ;; esac
+            json_edit --arg s "$1" '.ui.theme.style = $s'; theme_apply; echo "colors updated" ;;
+        wallpaper) theme_apply "${1:-}" ;;     # the wallpaper picker calls this
+        apply)     theme_apply ;;
+        *) die "theme: get | mode wallpaper|accent | accent <#hex> | style <name> | apply" ;;
+    esac
+}
+
+# ---- desktop settings the bar + popups read live (~/.config/hypr/settings.json)
+UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3}}'
+
+cmd_ui() {
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get)
+            local cur='{}'; [ -f "$HYPR_SETTINGS" ] && cur=$(jq -c . "$HYPR_SETTINGS" 2>/dev/null || echo '{}')
+            jq -nc --argjson d "$UI_DEFAULTS" --argjson c "$cur" \
+                '{uiScale: ($c.uiScale // $d.uiScale), workspaceCount: ($c.workspaceCount // $d.workspaceCount),
+                  wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {}))}'
+            ;;
+        set)
+            [ $# -eq 2 ] || die "usage: sakura ui set <setting> <value>"
+            local v
+            case "$1" in
+                uiScale) [[ "$2" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v x="$2" 'BEGIN{exit !(x>=0.6 && x<=1.6)}' || die "uiScale: 0.6-1.6"; v="$2" ;;
+                workspaceCount) int_in "$2" 1 10 || die "workspaceCount: 1-10"; v="$2" ;;
+                bar.coins) int_in "$2" 0 6 || die "bar.coins: 0-6"; v="$2" ;;
+                bar.showMedia|bar.showVpn|bar.showCrypto|bar.clock24h|bar.clockSeconds)
+                    case "$2" in true|false) v="$2" ;; *) die "$1: true or false" ;; esac ;;
+                *) die "unknown ui setting '$1'" ;;
+            esac
+            mkdir -p "$(dirname "$HYPR_SETTINGS")"
+            [ -f "$HYPR_SETTINGS" ] || echo '{}' > "$HYPR_SETTINGS"
+            local tmp; tmp=$(mktemp "$HYPR_SETTINGS.XXXXXX")
+            if jq --arg k "$1" --argjson v "$v" 'setpath($k | split("."); $v)' "$HYPR_SETTINGS" > "$tmp" && jq -e . "$tmp" >/dev/null; then
+                mv "$tmp" "$HYPR_SETTINGS"; echo "applied"
+            else rm -f "$tmp"; die "couldn't save it"; fi
+            ;;
+        *) die "ui: get | set <setting> <value>" ;;
+    esac
+}
+
+# ---- markets: currency + price alerts (sakura.json .markets) -----------------
+cmd_markets() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) jq -c '{currency: (.markets.currency // "usd"), alerts: (.markets.alerts // [])}' "$JSON" ;;
+        currency)
+            case "${1:-}" in usd|eur|gbp|cad|aud|jpy|chf|inr) ;; *) die "currencies: usd eur gbp cad aud jpy chf inr" ;; esac
+            json_edit --arg c "$1" '.markets.currency = $c'
+            rm -f "$CRYPTO_CACHE/coins.json" "$CRYPTO_CACHE/global.json"; echo "currency set to $1" ;;
+        alert-add)
+            # alert-add <coin> above|below <price>   |   alert-add <coin> move <percent>
+            [ $# -eq 3 ] || die "usage: sakura markets alert-add <coin> above|below|move <number>"
+            valid_name "$1" || die "bad coin id"
+            case "$2" in above|below|move) ;; *) die "alert type: above, below or move" ;; esac
+            [[ "$3" =~ ^[0-9]*\.?[0-9]+$ ]] || die "that's not a number"
+            json_edit --arg c "$1" --arg t "$2" --argjson v "$3" --arg id "$(date +%s%N | cut -c1-13)" \
+                '.markets.alerts = ((.markets.alerts // []) + [{id: $id, coin: $c, type: $t, value: $v}])'
+            echo "alert added" ;;
+        alert-remove)
+            [ $# -eq 1 ] || die "usage: sakura markets alert-remove <id>"
+            json_edit --arg id "$1" '.markets.alerts = ((.markets.alerts // []) | map(select(.id != $id)))'
+            echo "alert removed" ;;
+        alerts-check)
+            # Called by the bar's price fetcher. Fires each alert once, re-arms when the price moves back.
+            local coins="$CRYPTO_CACHE/coins.json" state="$CRYPTO_CACHE/alerts-state.json" out
+            [ -s "$coins" ] || return 0
+            [ -s "$state" ] || echo '{}' > "$state"
+            out=$(jq -c --slurpfile c "$coins" --slurpfile st "$state" '
+                ($c[0] | map({key: .id, value: .}) | from_entries) as $px |
+                [(.markets.alerts // [])[] | . as $a | $px[$a.coin] as $p | select($p != null) |
+                  {a: $a, p: $p, hit: (if $a.type == "above" then $p.price >= $a.value
+                                      elif $a.type == "below" then $p.price <= $a.value
+                                      else (($p.ch1h // 0) | fabs) >= $a.value end)}] as $r |
+                { fire: [$r[] | select(.hit and ($st[0][.a.id] | not))],
+                  state: ([$r[] | select(.hit) | {key: .a.id, value: true}] | from_entries) }' "$JSON") || return 0
+            jq -c '.state' <<<"$out" > "$state"
+            jq -r '.fire[] | [.p.symbol, .a.type, (.a.value|tostring), (.p.price|tostring), ((.p.ch1h // 0) * 100 | round / 100 | tostring)] | @tsv' <<<"$out" \
+              | while IFS=$'\t' read -r sym typ val price ch; do
+                    case "$typ" in
+                        above) notify "$sym is above $val" "Now $price" ;;
+                        below) notify -u critical "$sym is below $val" "Now $price" ;;
+                        move)  notify "$sym moved ${ch}% in the last hour" "Now $price" ;;
+                    esac
+                done
+            ;;
+        *) die "markets: get | currency <code> | alert-add <coin> <type> <n> | alert-remove <id>" ;;
+    esac
+}
+
 # ---- opening the settings app ------------------------------------------------
 cmd_open() { bash "$QS_MANAGER" open sakura "${1:-home}"; }
 
@@ -602,7 +866,12 @@ sakura — Sakura control
   sakura apps add <pkg>           add an app (then rebuild)
   sakura apps remove <pkg>        remove an app (then rebuild)
 
-  sakura coins list|add|remove    crypto watchlist (CoinGecko ids)
+  sakura coins list|search|add|remove|move   crypto watchlist (CoinGecko ids)
+  sakura markets currency|alert-add|alert-remove
+
+  sakura look get|set|reset       gaps, borders, rounding, blur, animations
+  sakura theme mode|accent|style  colors from wallpaper or a color you pick
+  sakura ui get|set               bar modules, clock, workspaces, UI scale
 
   sakura rebuild [switch|boot|test|dry]   apply changes safely
   sakura rebuild-status           last rebuild result (JSON)
@@ -639,6 +908,10 @@ case "${1:-help}" in
     rollback)       cmd_rollback ;;
     update)         cmd_update ;;
     sysinfo)        cmd_sysinfo ;;
+    look)           shift; cmd_look "$@" ;;
+    theme)          shift; cmd_theme "$@" ;;
+    ui)             shift; cmd_ui "$@" ;;
+    markets)        shift; cmd_markets "$@" ;;
     specs)          cmd_specs ;;
     profile)        shift; cmd_profile "$@" ;;
     open)           shift; cmd_open "$@" ;;
