@@ -326,7 +326,6 @@ in
     matugen
     awww
     mpvpaper
-    wofi
     eww
     grim
     slurp

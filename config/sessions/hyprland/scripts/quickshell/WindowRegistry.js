@@ -40,7 +40,7 @@ function getLayout(name, mx, my, mw, mh, userScale) {
         "vpn":       { w: s(960, scale), h: s(760, scale), rx: Math.min(mw - s(965, scale), Math.floor((mw/2)-(s(960, scale)/2)) + s(220, scale)), ry: s(60, scale), comp: "vpn/VpnPopup.qml" },
         
         // --- Central Standard Tools ---
-        "applauncher": { w: s(800, scale), h: s(700, scale), rx: Math.floor((mw/2)-(s(800, scale)/2)), ry: Math.floor((mh/2)-(s(700, scale)/2)), comp: "applauncher/appLauncher.qml" },
+        "search":    { w: s(940, scale), h: s(600, scale), rx: Math.floor((mw/2)-(s(940, scale)/2)), ry: Math.floor((mh/2)-(s(600, scale)/2)), comp: "search/SakuraSearch.qml" },
         "clipboard": { w: s(800, scale), h: s(700, scale), rx: Math.floor((mw/2)-(s(800, scale)/2)), ry: Math.floor((mh/2)-(s(700, scale)/2)), comp: "clipboard/ClipboardManager.qml" },
         "monitors":  { w: s(800, scale), h: s(650, scale), rx: Math.floor((mw/2)-(s(800, scale)/2)), ry: Math.floor((mh/2)-(s(650, scale)/2)), comp: "monitors/MonitorPopup.qml" },
         "stewart":   { w: s(800, scale), h: s(650, scale), rx: Math.floor((mw/2)-(s(800, scale)/2)), ry: Math.floor((mh/2)-(s(650, scale)/2)), comp: "stewart/stewart.qml" },
