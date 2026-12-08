@@ -522,6 +522,7 @@ def bindlabel:
     elif ($a | test("caps-lock")) then "Caps Lock popup"
     elif ($a | test("playerctl play-pause")) then "Play / pause music"
     elif ($a | test("reload\\.sh")) then "Reload the desktop"
+    elif ($a | test("sakura game")) then "Gaming Mode on/off"
     elif ($a | test("wofi|rofi")) then "App launcher"
     elif ($a | test("killactive")) then "Close window"
     else "Open " + ($a | split(" ")[0] | split("/")[-1]) end
@@ -1017,6 +1018,47 @@ cmd_power() {
             ;;
         apply) idle_write_conf ;;
         *) die "power: get | profile <mode> | charge-limit <50-100> | idle lock|screen|sleep <min> | lid <action>" ;;
+    esac
+}
+
+# ---- gaming mode -------------------------------------------------------------
+# One switch: performance power mode, no animations/blur/shadows, tearing
+# allowed (lower input lag in games that ask for it), Do Not Disturb, and no
+# screen lock or sleep. Turning it off puts everything back the way it was.
+GAME_STATE="$RUN_DIR/game.json"
+
+cmd_game() {
+    local sub="${1:-status}"
+    case "$sub" in
+        status)
+            if [ -f "$GAME_STATE" ]; then jq -c '{on: true, since: .since}' "$GAME_STATE"; else echo '{"on":false}'; fi
+            ;;
+        on)
+            [ -f "$GAME_STATE" ] && { echo "already on"; return 0; }
+            jq -nc --arg p "$(powerprofilesctl get 2>/dev/null)" --arg d "$(cat "$HOME/.cache/qs_dnd" 2>/dev/null || echo 0)" \
+                --argjson t "$(date +%s)" '{profile: $p, dnd: $d, since: $t}' > "$GAME_STATE"
+            command -v powerprofilesctl >/dev/null && powerprofilesctl set performance 2>/dev/null
+            hypr_ok && hyprctl --batch "keyword animations:enabled 0 ; keyword decoration:blur:enabled 0 ; keyword decoration:shadow:enabled 0 ; keyword general:allow_tearing 1" >/dev/null 2>&1
+            mkdir -p "$HOME/.cache" && echo 1 > "$HOME/.cache/qs_dnd"
+            pkill -x hypridle 2>/dev/null
+            notify -i input-gaming "Gaming Mode on" "Performance mode, effects off, notifications quiet"
+            echo "gaming mode on"
+            ;;
+        off)
+            [ -f "$GAME_STATE" ] || { echo "already off"; return 0; }
+            local prof dnd
+            prof=$(jq -r '.profile // "balanced"' "$GAME_STATE"); dnd=$(jq -r '.dnd // "0"' "$GAME_STATE")
+            rm -f "$GAME_STATE"
+            [ -n "$prof" ] && command -v powerprofilesctl >/dev/null && powerprofilesctl set "$prof" 2>/dev/null
+            # reloading re-reads your config, including Sakura's look, input and keys
+            hypr_ok && hyprctl reload >/dev/null 2>&1
+            echo "$dnd" > "$HOME/.cache/qs_dnd"
+            pgrep -x hypridle >/dev/null || { hypr_ok && hyprctl dispatch exec hypridle >/dev/null 2>&1; }
+            notify -i input-gaming "Gaming Mode off" "Everything is back to normal"
+            echo "gaming mode off"
+            ;;
+        toggle) if [ -f "$GAME_STATE" ]; then cmd_game off; else cmd_game on; fi ;;
+        *) die "game: status | on | off | toggle" ;;
     esac
 }
 
@@ -1606,6 +1648,7 @@ sakura — Sakura control
   sakura display get|set|keep|revert   screens (changes undo themselves unless kept)
   sakura display brightness <n> | night on|off|temp <k>
   sakura power get|profile|charge-limit|idle|lid
+  sakura game on|off|toggle|status    Gaming Mode (Super+G)
 
   sakura sysinfo | specs          hardware + software info (JSON | text)
   sakura profile get|set|avatar   your profile (stored privately, never in git)
@@ -1646,6 +1689,7 @@ case "${1:-help}" in
     startup)        shift; cmd_startup "$@" ;;
     display)        shift; cmd_display "$@" ;;
     power)          shift; cmd_power "$@" ;;
+    game)           shift; cmd_game "$@" ;;
     can-sudo)       can_sudo && echo yes || echo no ;;
     path)           need_dir; echo "$DIR" ;;
     help|-h|--help) cmd_help ;;

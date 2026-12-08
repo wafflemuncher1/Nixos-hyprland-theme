@@ -114,6 +114,7 @@ Item {
         { t: "Display", sub: "Resolution, refresh rate, size", page: "display", w: "display screen monitor resolution refresh rate hz scale" },
         { t: "Brightness & night light", sub: "Warmer colors at night", page: "display", w: "brightness night light blue light warm" },
         { t: "Battery & power", sub: "Power mode, charge limit, sleep", page: "display", w: "battery power charge limit performance saver sleep lock idle lid suspend" },
+        { t: "Gaming Mode", sub: "Performance, no effects, quiet (Super+G)", page: "display", w: "gaming mode game performance fps fast boost" },
         { t: "App Library", sub: "Browse and install apps", page: "library", w: "app library store install get download browse" },
         { t: "My Apps", sub: "Apps you've added", page: "apps", w: "apps installed remove uninstall packages" },
         { t: "Markets", sub: "Watchlist, currency, price alerts", page: "markets", w: "markets crypto coins watchlist alerts currency" },

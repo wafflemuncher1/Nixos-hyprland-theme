@@ -68,6 +68,7 @@ Item {
     readonly property string iHead:     ic(0xF02CB)
     readonly property string iCheck:    ic(0xF012C)
     readonly property string iSparkle:  ic(0xF024A)
+    readonly property string iGame:     ic(0xF0297)
 
     // ---------------------------------------------------------------- live data
     property var st: ({ battery: null, volume: { level: 0, muted: false }, mic: { level: 0, muted: false, present: false },
@@ -76,6 +77,13 @@ Item {
     property int dndUntil: 0
     property var muted: []
     property real now: Date.now()
+    property bool gaming: false
+    property bool night: false
+    Process {
+        id: toggleReader
+        command: ["bash", "-c", "sakura game status 2>/dev/null | jq -r .on; sakura get .display.night.on 2>/dev/null"]
+        stdout: StdioCollector { onStreamFinished: { let l = this.text.trim().split("\n"); window.gaming = l[0] === "true"; window.night = l[1] === "true"; } }
+    }
 
     Process {
         id: poller
@@ -102,7 +110,7 @@ Item {
     }
     Timer {
         interval: 2000; running: window.visible; repeat: true; triggeredOnStart: true
-        onTriggered: { poller.running = true; dndReader.running = true; window.now = Date.now(); }
+        onTriggered: { poller.running = true; dndReader.running = true; toggleReader.running = true; window.now = Date.now(); }
     }
 
     // ---------------------------------------------------------------- notifications
@@ -616,6 +624,41 @@ Item {
                             }
                             MouseArea { id: skMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: { Quickshell.execDetached(["pactl", "set-default-sink", sk.modelData.name]); poller.running = true; } }
+                        }
+                    }
+                }
+
+                // quick toggles
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: window.s(10)
+                    Repeater {
+                        model: [{ k: "game", t: "Gaming Mode", sub: "Super+G", g: window.iGame, c: window.red },
+                                { k: "night", t: "Night light", sub: "Warmer screen", g: window.iMoon, c: window.peach }]
+                        delegate: Rectangle {
+                            id: qt
+                            required property var modelData
+                            readonly property bool on: qt.modelData.k === "game" ? window.gaming : window.night
+                            Layout.fillWidth: true
+                            implicitHeight: window.s(64); radius: window.s(16)
+                            color: qt.on ? window.alpha(qt.modelData.c, 0.22) : (qtMa.containsMouse ? window.alpha(window.surface1, 0.6) : window.alpha(window.surface0, 0.45))
+                            border.width: 1; border.color: qt.on ? window.alpha(qt.modelData.c, 0.55) : window.alpha(window.text, 0.06)
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(10); spacing: window.s(10)
+                                Text { text: qt.modelData.g; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(22); color: qt.on ? qt.modelData.c : window.subtext1 }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 0
+                                    Text { text: qt.modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                    Text { text: qt.on ? "On" : qt.modelData.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: qt.on ? qt.modelData.c : window.subtext0 }
+                                }
+                            }
+                            MouseArea {
+                                id: qtMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (qt.modelData.k === "game") { window.gaming = !window.gaming; Quickshell.execDetached(["sakura", "game", window.gaming ? "on" : "off"]); }
+                                    else { window.night = !window.night; Quickshell.execDetached(["sakura", "display", "night", window.night ? "on" : "off"]); }
+                                }
+                            }
                         }
                     }
                 }

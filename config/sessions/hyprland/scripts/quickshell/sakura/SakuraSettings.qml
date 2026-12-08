@@ -98,6 +98,7 @@ Item {
     readonly property string iEdit:    ic(0xF03EB)
     readonly property string iKeyboard: ic(0xF030C)
     readonly property string iStore:   ic(0xF04DC)
+    readonly property string iGame:    ic(0xF0297)
     readonly property string iMouse:   ic(0xF037D)
     readonly property string iRocket:  ic(0xF14DE)
     readonly property string iSun:     ic(0xF05A8)
@@ -210,7 +211,7 @@ Item {
           keys: "keyboard shortcuts keybinds hotkeys keys layout language typing repeat mouse touchpad trackpad pointer speed scroll natural tap click startup autostart login launch" },
         { title: "Display & Power", icon: iMonitor, group: "DEVICE",
           sub: "Screens, brightness, night light, battery and sleep.",
-          keys: "display screen monitor resolution refresh rate hz scale size brightness night light blue warm power battery charge limit performance saver sleep lock idle lid suspend" },
+          keys: "display screen monitor resolution refresh rate hz scale size brightness night light blue warm power battery charge limit performance saver sleep lock idle lid suspend gaming game mode fps" },
         { title: "App Library", icon: iStore, group: "APPS",
           sub: "Hand-picked apps by category. Click Get, then Apply to install.",
           keys: "app library store browse discover install get apps games browsers music video creative office developer crypto wallet privacy" },
@@ -538,13 +539,20 @@ Item {
     property var power: ({ idle: { lock: 5, screen: 0, sleep: 15 }, lid: "suspend", appliedLid: "suspend", profiles: [], profile: "",
                            canLimit: false, chargeLimit: 100, battery: null })
     property int pendingLeft: 0
+    property bool gaming: false
     Cmd { id: dispCmd }
     Cmd { id: powerCmd }
+    Cmd { id: gameCmd }
+    function setGaming(on) {
+        gaming = on;
+        Quickshell.execDetached(["sakura", "game", on ? "on" : "off"]);
+    }
     function refreshDisplay() {
         dispCmd.go(["sakura", "display", "get"], (c, out) => {
             try { disp = JSON.parse(out); pendingLeft = disp.pending ? disp.pending.left : 0; } catch (e) {}
         });
         powerCmd.go(["sakura", "power", "get"], (c, out) => { try { power = JSON.parse(out); } catch (e) {} });
+        gameCmd.go(["sakura", "game", "status"], (c, out) => { try { gaming = JSON.parse(out).on === true; } catch (e) {} });
     }
     function displaySet(name, mode, scale) {
         enqueue(["sakura", "display", "set", name, mode, String(scale)], (code) => { refreshDisplay(); });
@@ -2979,6 +2987,23 @@ Item {
                                     id: dpRight
                                     width: dpRightFlick.width - window.s(4)
                                     spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Gaming Mode"
+                                        icon: window.iGame
+                                        tint: window.red
+                                        SettingRow {
+                                            label: window.gaming ? "On" : "Off"
+                                            sub: "Also on Super+G and in the battery center"
+                                            Toggle { checked: window.gaming; onToggled: on => window.setGaming(on) }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            text: "Performance power mode · no animations, blur or shadows · lower input lag · notifications quiet · screen won't lock or sleep. Turning it off puts everything back."
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0
+                                        }
+                                    }
 
                                     Card {
                                         Layout.fillWidth: true
