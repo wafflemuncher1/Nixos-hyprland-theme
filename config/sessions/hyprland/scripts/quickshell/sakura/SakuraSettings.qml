@@ -97,6 +97,7 @@ Item {
     readonly property string iImage:   ic(0xF02E9)
     readonly property string iEdit:    ic(0xF03EB)
     readonly property string iKeyboard: ic(0xF030C)
+    readonly property string iStore:   ic(0xF04DC)
     readonly property string iMouse:   ic(0xF037D)
     readonly property string iRocket:  ic(0xF14DE)
     readonly property string iSun:     ic(0xF05A8)
@@ -134,12 +135,13 @@ Item {
     readonly property int pBar: 3
     readonly property int pKeyboard: 4
     readonly property int pDisplay: 5
-    readonly property int pApps: 6
-    readonly property int pMarkets: 7
-    readonly property int pNetwork: 8
-    readonly property int pKeys: 9
-    readonly property int pSystem: 10
-    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "apps", "markets", "network", "keys", "system"]
+    readonly property int pLibrary: 6
+    readonly property int pApps: 7
+    readonly property int pMarkets: 8
+    readonly property int pNetwork: 9
+    readonly property int pKeys: 10
+    readonly property int pSystem: 11
+    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "library", "apps", "markets", "network", "keys", "system"]
     property int tab: pHome
     function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
     onActiveModeChanged: goTo(activeMode)
@@ -209,7 +211,10 @@ Item {
         { title: "Display & Power", icon: iMonitor, group: "DEVICE",
           sub: "Screens, brightness, night light, battery and sleep.",
           keys: "display screen monitor resolution refresh rate hz scale size brightness night light blue warm power battery charge limit performance saver sleep lock idle lid suspend" },
-        { title: "Apps",       icon: iApps,   group: "APPS",
+        { title: "App Library", icon: iStore, group: "APPS",
+          sub: "Hand-picked apps by category. Click Get, then Apply to install.",
+          keys: "app library store browse discover install get apps games browsers music video creative office developer crypto wallet privacy" },
+        { title: "My Apps",    icon: iApps,   group: "APPS",
           sub: "Add or remove apps. They install the next time you apply changes.",
           keys: "apps app install programs software packages add remove uninstall browser chrome firefox discord" },
         { title: "Markets",    icon: iChart,  group: "APPS",
@@ -411,6 +416,30 @@ Item {
         { key: "usd", label: "$ USD" }, { key: "eur", label: "€ EUR" }, { key: "gbp", label: "£ GBP" }, { key: "cad", label: "C$ CAD" },
         { key: "aud", label: "A$ AUD" }, { key: "jpy", label: "¥ JPY" }, { key: "chf", label: "CHF" }, { key: "inr", label: "₹ INR" }
     ]
+
+    // ---- App Library ----
+    property var catalog: ({ categories: [], featured: [], apps: [] })
+    property string libCat: "All"
+    property string libQuery: ""
+    readonly property var libShown: {
+        let q = libQuery.trim().toLowerCase();
+        return (catalog.apps || []).filter(a => (libCat === "All" || a.cat === libCat)
+            && (q === "" || (a.name + " " + a.desc + " " + a.attr + " " + a.cat).toLowerCase().indexOf(q) !== -1));
+    }
+    readonly property var libSections: {
+        let cats = libCat === "All" ? (catalog.categories || []) : [libCat];
+        return cats.map(c => ({ cat: c, apps: libShown.filter(a => a.cat === c) })).filter(s => s.apps.length > 0);
+    }
+    readonly property var libFeatured: (catalog.featured || []).map(f => (catalog.apps || []).find(a => a.attr === f)).filter(a => a)
+    Cmd { id: catalogCmd }
+    function refreshCatalog() {
+        if ((catalog.apps || []).length > 0) return;
+        catalogCmd.go(["sakura", "apps", "catalog"], (c, out) => { try { catalog = JSON.parse(out); } catch (e) {} });
+    }
+    function searchEverything(q) {
+        tab = pApps;
+        Qt.callLater(() => { appSearch.text = q; search(q); });
+    }
 
     // ---- Keyboard & Input ----
     property var keysList: []
@@ -790,6 +819,7 @@ Item {
         if (tab === pNetwork) { refreshNet(); refreshSecrets(); }
         if (tab === pKeyboard) refreshKeyboard();
         if (tab === pDisplay) refreshDisplay();
+        if (tab === pLibrary) { refreshCatalog(); refreshApps(); }
     }
 
     // -------------------------------------------------------------------------
@@ -1349,10 +1379,10 @@ Item {
                                   required property var modelData
                                   required property int index
                                   Layout.fillWidth: true
-                                  spacing: window.s(4)
+                                  spacing: window.s(2)
                                   Text {
                                     visible: navWrap.modelData.group !== "" && (navWrap.index === 0 || window.pages[navWrap.index - 1].group !== navWrap.modelData.group)
-                                    Layout.topMargin: window.s(5)
+                                    Layout.topMargin: window.s(4)
                                     Layout.leftMargin: window.s(14)
                                     text: navWrap.modelData.group
                                     font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black
@@ -1367,7 +1397,7 @@ Item {
                                     readonly property string q: navSearch.text.trim().toLowerCase()
                                     readonly property bool match: q === "" || modelData.keys.indexOf(q) !== -1 || modelData.title.toLowerCase().indexOf(q) !== -1
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(38)
+                                    Layout.preferredHeight: window.s(35)
                                     radius: window.s(11)
                                     opacity: match ? 1 : 0.3
                                     color: active ? window.alpha(window.pink, 0.16) : (navMa.containsMouse ? window.alpha(window.surface1, 0.45) : "transparent")
@@ -3013,6 +3043,193 @@ Item {
                                             text: "Takes effect after you Apply."
                                             font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // APP LIBRARY
+                        // =====================================================
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: window.s(12)
+                            visible: window.tab === window.pLibrary
+
+                            component LibCard: Rectangle {
+                                id: lc
+                                property var app: ({})
+                                property bool big: false
+                                readonly property bool have: window.hasApp(lc.app.attr)
+                                readonly property bool busy: window.busyApp === lc.app.attr
+                                implicitHeight: lc.big ? window.s(150) : window.s(84)
+                                radius: window.s(16)
+                                color: lcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
+                                border.width: 1; border.color: lc.have ? window.alpha(window.green, 0.35) : window.alpha(window.text, 0.06)
+                                Behavior on color { ColorAnimation { duration: 140 } }
+                                MouseArea { id: lcMa; anchors.fill: parent; hoverEnabled: true }
+
+                                GridLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: window.s(lc.big ? 16 : 12)
+                                    columns: lc.big ? 1 : 3
+                                    rowSpacing: window.s(8); columnSpacing: window.s(12)
+
+                                    RowLayout {
+                                        Layout.columnSpan: 1
+                                        spacing: window.s(12)
+                                        Layout.fillWidth: lc.big
+                                        // icon, or a letter tile when there's no icon
+                                        Item {
+                                            Layout.preferredWidth: window.s(lc.big ? 52 : 46); Layout.preferredHeight: Layout.preferredWidth
+                                            Image {
+                                                anchors.fill: parent
+                                                visible: lc.app.icon !== ""
+                                                source: lc.app.icon ? "assets/apps/" + lc.app.icon + ".svg" : ""
+                                                sourceSize.width: width * 2; sourceSize.height: height * 2
+                                                fillMode: Image.PreserveAspectFit; smooth: true
+                                            }
+                                            Rectangle {
+                                                anchors.fill: parent; visible: lc.app.icon === ""
+                                                radius: width * 0.28; color: window.alpha(window.pink, 0.22)
+                                                Text { anchors.centerIn: parent; text: (lc.app.name || "?").charAt(0); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.48; font.weight: Font.Black; color: window.pink }
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            visible: lc.big
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                                            spacing: 0
+                                            Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: lc.app.cat || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.pink }
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        visible: !lc.big
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                                        spacing: window.s(2)
+                                        Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        Text { text: lc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    }
+                                    Text {
+                                        visible: lc.big
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(30)
+                                        verticalAlignment: Text.AlignTop
+                                        text: lc.app.desc || ""
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                    }
+                                    Btn {
+                                        Layout.alignment: lc.big ? Qt.AlignLeft : Qt.AlignVCenter
+                                        primary: !lc.have
+                                        tint: lc.have ? (lcMa.containsMouse ? window.red : window.green) : window.pink
+                                        label: lc.have ? (lcMa.containsMouse ? "Remove" : "Added") : "Get"
+                                        icon: lc.have ? (lcMa.containsMouse ? window.iClose : window.iCheck) : window.iPlus
+                                        busy: lc.busy
+                                        enabled: window.busyApp === "" || lc.busy
+                                        onClicked: lc.have ? window.removeApp(lc.app.attr) : window.addApp(lc.app.attr)
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: window.s(10)
+                                Field {
+                                    id: libSearch
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(44)
+                                    icon: window.iSearch
+                                    placeholder: "Find an app… (music, games, password, video)"
+                                    onTextChanged: window.libQuery = text
+                                    onAccepted: if (window.libShown.length === 0 && text.trim() !== "") window.searchEverything(text.trim())
+                                }
+                                Btn {
+                                    Layout.preferredHeight: window.s(44)
+                                    label: "Search all 120,000"
+                                    icon: window.iSearch
+                                    tint: window.mauve
+                                    onClicked: window.searchEverything(libSearch.text.trim())
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: window.s(6)
+                                Repeater {
+                                    model: ["All"].concat(window.catalog.categories || [])
+                                    delegate: Rectangle {
+                                        id: cc
+                                        required property var modelData
+                                        readonly property bool on: window.libCat === modelData
+                                        height: window.s(30); width: ccT.implicitWidth + window.s(22); radius: height / 2
+                                        color: cc.on ? window.pink : (ccMa.containsMouse ? window.alpha(window.pink, 0.18) : window.alpha(window.surface1, 0.5))
+                                        Text { id: ccT; anchors.centerIn: parent; text: cc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cc.on ? window.crust : window.text }
+                                        MouseArea { id: ccMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.libCat = cc.modelData }
+                                    }
+                                }
+                            }
+
+                            Flickable {
+                                id: libFlick
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: libCol.implicitHeight + window.s(10)
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: libCol
+                                    width: libFlick.width - window.s(10)
+                                    spacing: window.s(10)
+                                    readonly property real cardW: (width - window.s(12) * 2) / 3
+
+                                    // popular picks
+                                    Text {
+                                        visible: window.libCat === "All" && window.libQuery.trim() === ""
+                                        text: "POPULAR"; Layout.topMargin: window.s(4)
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                    }
+                                    RowLayout {
+                                        visible: window.libCat === "All" && window.libQuery.trim() === ""
+                                        Layout.fillWidth: true
+                                        spacing: window.s(12)
+                                        Repeater {
+                                            model: window.libFeatured
+                                            delegate: LibCard { required property var modelData; app: modelData; big: true; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: window.libSections
+                                        delegate: ColumnLayout {
+                                            id: sec
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            Text {
+                                                Layout.topMargin: window.s(8)
+                                                text: sec.modelData.cat.toUpperCase() + "  ·  " + sec.modelData.apps.length
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(12)
+                                                Repeater {
+                                                    model: sec.modelData.apps
+                                                    delegate: LibCard { required property var modelData; app: modelData; width: libCol.cardW }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Empty {
+                                        visible: window.libShown.length === 0
+                                        Layout.fillWidth: true; Layout.topMargin: window.s(40)
+                                        icon: window.iSearch
+                                        title: "Not in the library"
+                                        body: "Press Enter to search all 120,000+ apps for \"" + window.libQuery.trim() + "\"."
                                     }
                                 }
                             }

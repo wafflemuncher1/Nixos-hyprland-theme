@@ -1,0 +1,736 @@
+{
+ "categories": [
+  "Browsers",
+  "Chat",
+  "Music & Video",
+  "Gaming",
+  "Creative",
+  "Office & Notes",
+  "Developer",
+  "Privacy & Security",
+  "Money & Crypto",
+  "Utilities"
+ ],
+ "featured": [
+  "spotify",
+  "obs-studio",
+  "obsidian",
+  "discord"
+ ],
+ "apps": [
+  {
+   "attr": "firefox",
+   "name": "Firefox",
+   "desc": "Fast, private browser from Mozilla.",
+   "cat": "Browsers",
+   "icon": "firefox"
+  },
+  {
+   "attr": "google-chrome",
+   "name": "Google Chrome",
+   "desc": "Google's browser, syncs with your Google account.",
+   "cat": "Browsers",
+   "icon": "google-chrome"
+  },
+  {
+   "attr": "chromium",
+   "name": "Chromium",
+   "desc": "Open-source Chrome without the Google extras.",
+   "cat": "Browsers",
+   "icon": "chromium"
+  },
+  {
+   "attr": "brave",
+   "name": "Brave",
+   "desc": "Blocks ads and trackers out of the box.",
+   "cat": "Browsers",
+   "icon": "brave"
+  },
+  {
+   "attr": "librewolf",
+   "name": "LibreWolf",
+   "desc": "Firefox tuned for privacy, no telemetry.",
+   "cat": "Browsers",
+   "icon": "librewolf"
+  },
+  {
+   "attr": "vivaldi",
+   "name": "Vivaldi",
+   "desc": "Power-user browser with tabs stacking and a built-in mail app.",
+   "cat": "Browsers",
+   "icon": "vivaldi"
+  },
+  {
+   "attr": "floorp",
+   "name": "Floorp",
+   "desc": "Firefox-based browser with workspaces and a sidebar.",
+   "cat": "Browsers",
+   "icon": ""
+  },
+  {
+   "attr": "tor-browser",
+   "name": "Tor Browser",
+   "desc": "Browse anonymously over the Tor network.",
+   "cat": "Browsers",
+   "icon": "tor-browser"
+  },
+  {
+   "attr": "discord",
+   "name": "Discord",
+   "desc": "Voice, video and text chat for communities.",
+   "cat": "Chat",
+   "icon": "discord"
+  },
+  {
+   "attr": "vesktop",
+   "name": "Vesktop",
+   "desc": "Discord with better screen sharing on Linux.",
+   "cat": "Chat",
+   "icon": "vesktop"
+  },
+  {
+   "attr": "telegram-desktop",
+   "name": "Telegram",
+   "desc": "Fast messaging with big groups and channels.",
+   "cat": "Chat",
+   "icon": "telegram-desktop"
+  },
+  {
+   "attr": "signal-desktop",
+   "name": "Signal",
+   "desc": "End-to-end encrypted messages and calls.",
+   "cat": "Chat",
+   "icon": "signal-desktop"
+  },
+  {
+   "attr": "element-desktop",
+   "name": "Element",
+   "desc": "Secure chat on the Matrix network.",
+   "cat": "Chat",
+   "icon": "element-desktop"
+  },
+  {
+   "attr": "slack",
+   "name": "Slack",
+   "desc": "Team chat for work.",
+   "cat": "Chat",
+   "icon": "slack"
+  },
+  {
+   "attr": "zoom-us",
+   "name": "Zoom",
+   "desc": "Video meetings.",
+   "cat": "Chat",
+   "icon": "zoom-us"
+  },
+  {
+   "attr": "teams-for-linux",
+   "name": "Teams",
+   "desc": "Microsoft Teams for Linux.",
+   "cat": "Chat",
+   "icon": "teams-for-linux"
+  },
+  {
+   "attr": "thunderbird",
+   "name": "Thunderbird",
+   "desc": "Email, calendar and contacts.",
+   "cat": "Chat",
+   "icon": "thunderbird"
+  },
+  {
+   "attr": "ferdium",
+   "name": "Ferdium",
+   "desc": "All your messaging apps in one window.",
+   "cat": "Chat",
+   "icon": "ferdium"
+  },
+  {
+   "attr": "spotify",
+   "name": "Spotify",
+   "desc": "Stream music and podcasts.",
+   "cat": "Music & Video",
+   "icon": "spotify"
+  },
+  {
+   "attr": "vlc",
+   "name": "VLC",
+   "desc": "Plays basically any video or music file.",
+   "cat": "Music & Video",
+   "icon": "vlc"
+  },
+  {
+   "attr": "mpv",
+   "name": "mpv",
+   "desc": "Minimal, fast video player.",
+   "cat": "Music & Video",
+   "icon": "mpv"
+  },
+  {
+   "attr": "celluloid",
+   "name": "Celluloid",
+   "desc": "Simple, good-looking video player.",
+   "cat": "Music & Video",
+   "icon": "celluloid"
+  },
+  {
+   "attr": "obs-studio",
+   "name": "OBS Studio",
+   "desc": "Record your screen and stream live.",
+   "cat": "Music & Video",
+   "icon": "obs-studio"
+  },
+  {
+   "attr": "kdePackages.kdenlive",
+   "name": "Kdenlive",
+   "desc": "Full video editor.",
+   "cat": "Music & Video",
+   "icon": "kdePackages-kdenlive"
+  },
+  {
+   "attr": "shotcut",
+   "name": "Shotcut",
+   "desc": "Easy video editor.",
+   "cat": "Music & Video",
+   "icon": "shotcut"
+  },
+  {
+   "attr": "audacity",
+   "name": "Audacity",
+   "desc": "Record and edit audio.",
+   "cat": "Music & Video",
+   "icon": "audacity"
+  },
+  {
+   "attr": "handbrake",
+   "name": "HandBrake",
+   "desc": "Convert and shrink video files.",
+   "cat": "Music & Video",
+   "icon": "handbrake"
+  },
+  {
+   "attr": "freetube",
+   "name": "FreeTube",
+   "desc": "Watch YouTube privately, no ads or account.",
+   "cat": "Music & Video",
+   "icon": "freetube"
+  },
+  {
+   "attr": "tidal-hifi",
+   "name": "TIDAL",
+   "desc": "Hi-fi music streaming.",
+   "cat": "Music & Video",
+   "icon": "tidal-hifi"
+  },
+  {
+   "attr": "easyeffects",
+   "name": "EasyEffects",
+   "desc": "Equalizer and effects for all your audio.",
+   "cat": "Music & Video",
+   "icon": "easyeffects"
+  },
+  {
+   "attr": "lutris",
+   "name": "Lutris",
+   "desc": "Install and run games from anywhere.",
+   "cat": "Gaming",
+   "icon": "lutris"
+  },
+  {
+   "attr": "heroic",
+   "name": "Heroic",
+   "desc": "Epic Games, GOG and Amazon games launcher.",
+   "cat": "Gaming",
+   "icon": "heroic"
+  },
+  {
+   "attr": "prismlauncher",
+   "name": "Prism Launcher",
+   "desc": "Minecraft with mods and multiple instances.",
+   "cat": "Gaming",
+   "icon": "prismlauncher"
+  },
+  {
+   "attr": "bottles",
+   "name": "Bottles",
+   "desc": "Run Windows apps and games.",
+   "cat": "Gaming",
+   "icon": "bottles"
+  },
+  {
+   "attr": "protonup-qt",
+   "name": "ProtonUp-Qt",
+   "desc": "Install newer Proton versions for Steam.",
+   "cat": "Gaming",
+   "icon": "protonup-qt"
+  },
+  {
+   "attr": "mangohud",
+   "name": "MangoHud",
+   "desc": "FPS and temperature overlay for games.",
+   "cat": "Gaming",
+   "icon": ""
+  },
+  {
+   "attr": "retroarch",
+   "name": "RetroArch",
+   "desc": "Retro console emulators in one app.",
+   "cat": "Gaming",
+   "icon": "retroarch"
+  },
+  {
+   "attr": "dolphin-emu",
+   "name": "Dolphin",
+   "desc": "GameCube and Wii emulator.",
+   "cat": "Gaming",
+   "icon": "dolphin-emu"
+  },
+  {
+   "attr": "pcsx2",
+   "name": "PCSX2",
+   "desc": "PlayStation 2 emulator.",
+   "cat": "Gaming",
+   "icon": "pcsx2"
+  },
+  {
+   "attr": "gimp",
+   "name": "GIMP",
+   "desc": "Edit photos and images.",
+   "cat": "Creative",
+   "icon": "gimp"
+  },
+  {
+   "attr": "krita",
+   "name": "Krita",
+   "desc": "Digital painting and drawing.",
+   "cat": "Creative",
+   "icon": "krita"
+  },
+  {
+   "attr": "inkscape",
+   "name": "Inkscape",
+   "desc": "Vector graphics and logos.",
+   "cat": "Creative",
+   "icon": "inkscape"
+  },
+  {
+   "attr": "blender",
+   "name": "Blender",
+   "desc": "3D modeling, animation and rendering.",
+   "cat": "Creative",
+   "icon": "blender"
+  },
+  {
+   "attr": "darktable",
+   "name": "darktable",
+   "desc": "Edit RAW photos like Lightroom.",
+   "cat": "Creative",
+   "icon": "darktable"
+  },
+  {
+   "attr": "pinta",
+   "name": "Pinta",
+   "desc": "Simple paint app, like Paint.NET.",
+   "cat": "Creative",
+   "icon": "pinta"
+  },
+  {
+   "attr": "godot_4",
+   "name": "Godot",
+   "desc": "Make 2D and 3D games.",
+   "cat": "Creative",
+   "icon": "godot_4"
+  },
+  {
+   "attr": "freecad",
+   "name": "FreeCAD",
+   "desc": "3D CAD for designing real parts.",
+   "cat": "Creative",
+   "icon": "freecad"
+  },
+  {
+   "attr": "lmms",
+   "name": "LMMS",
+   "desc": "Make beats and music.",
+   "cat": "Creative",
+   "icon": "lmms"
+  },
+  {
+   "attr": "ardour",
+   "name": "Ardour",
+   "desc": "Pro audio recording and mixing.",
+   "cat": "Creative",
+   "icon": "ardour"
+  },
+  {
+   "attr": "libreoffice-qt",
+   "name": "LibreOffice",
+   "desc": "Documents, spreadsheets and slides.",
+   "cat": "Office & Notes",
+   "icon": "libreoffice-qt"
+  },
+  {
+   "attr": "onlyoffice-desktopeditors",
+   "name": "ONLYOFFICE",
+   "desc": "Office suite that opens Word and Excel files cleanly.",
+   "cat": "Office & Notes",
+   "icon": "onlyoffice-desktopeditors"
+  },
+  {
+   "attr": "obsidian",
+   "name": "Obsidian",
+   "desc": "Notes that link together, stored as plain files.",
+   "cat": "Office & Notes",
+   "icon": "obsidian"
+  },
+  {
+   "attr": "logseq",
+   "name": "Logseq",
+   "desc": "Outliner notes and journal.",
+   "cat": "Office & Notes",
+   "icon": "logseq"
+  },
+  {
+   "attr": "joplin-desktop",
+   "name": "Joplin",
+   "desc": "Notes and to-dos that sync.",
+   "cat": "Office & Notes",
+   "icon": "joplin-desktop"
+  },
+  {
+   "attr": "anki",
+   "name": "Anki",
+   "desc": "Flashcards that help you remember.",
+   "cat": "Office & Notes",
+   "icon": "anki"
+  },
+  {
+   "attr": "zotero",
+   "name": "Zotero",
+   "desc": "Collect and cite research.",
+   "cat": "Office & Notes",
+   "icon": "zotero"
+  },
+  {
+   "attr": "xournalpp",
+   "name": "Xournal++",
+   "desc": "Handwritten notes and PDF annotation.",
+   "cat": "Office & Notes",
+   "icon": "xournalpp"
+  },
+  {
+   "attr": "papers",
+   "name": "Papers",
+   "desc": "Read PDFs and documents.",
+   "cat": "Office & Notes",
+   "icon": "papers"
+  },
+  {
+   "attr": "planify",
+   "name": "Planify",
+   "desc": "To-do lists and planning.",
+   "cat": "Office & Notes",
+   "icon": ""
+  },
+  {
+   "attr": "vscode",
+   "name": "VS Code",
+   "desc": "Popular code editor from Microsoft.",
+   "cat": "Developer",
+   "icon": "vscode"
+  },
+  {
+   "attr": "vscodium",
+   "name": "VSCodium",
+   "desc": "VS Code without Microsoft telemetry.",
+   "cat": "Developer",
+   "icon": "vscodium"
+  },
+  {
+   "attr": "zed-editor",
+   "name": "Zed",
+   "desc": "Very fast modern code editor.",
+   "cat": "Developer",
+   "icon": "zed-editor"
+  },
+  {
+   "attr": "jetbrains.idea",
+   "name": "IntelliJ IDEA",
+   "desc": "Java and Kotlin IDE.",
+   "cat": "Developer",
+   "icon": "jetbrains-idea"
+  },
+  {
+   "attr": "jetbrains.pycharm",
+   "name": "PyCharm",
+   "desc": "Python IDE.",
+   "cat": "Developer",
+   "icon": "jetbrains-pycharm"
+  },
+  {
+   "attr": "neovim",
+   "name": "Neovim",
+   "desc": "Keyboard-driven terminal editor.",
+   "cat": "Developer",
+   "icon": "neovim"
+  },
+  {
+   "attr": "gh",
+   "name": "GitHub CLI",
+   "desc": "Use GitHub from the terminal.",
+   "cat": "Developer",
+   "icon": "gh"
+  },
+  {
+   "attr": "podman-desktop",
+   "name": "Podman Desktop",
+   "desc": "Run containers with a GUI.",
+   "cat": "Developer",
+   "icon": "podman-desktop"
+  },
+  {
+   "attr": "bruno",
+   "name": "Bruno",
+   "desc": "Test APIs, like Postman but local.",
+   "cat": "Developer",
+   "icon": ""
+  },
+  {
+   "attr": "dbeaver-bin",
+   "name": "DBeaver",
+   "desc": "Browse and edit databases.",
+   "cat": "Developer",
+   "icon": "dbeaver-bin"
+  },
+  {
+   "attr": "android-studio",
+   "name": "Android Studio",
+   "desc": "Build Android apps.",
+   "cat": "Developer",
+   "icon": "android-studio"
+  },
+  {
+   "attr": "wireshark",
+   "name": "Wireshark",
+   "desc": "Look at network traffic.",
+   "cat": "Developer",
+   "icon": "wireshark"
+  },
+  {
+   "attr": "python3",
+   "name": "Python",
+   "desc": "The Python programming language.",
+   "cat": "Developer",
+   "icon": "python3"
+  },
+  {
+   "attr": "nodejs",
+   "name": "Node.js",
+   "desc": "Run JavaScript outside the browser.",
+   "cat": "Developer",
+   "icon": ""
+  },
+  {
+   "attr": "keepassxc",
+   "name": "KeePassXC",
+   "desc": "Password manager that stays offline.",
+   "cat": "Privacy & Security",
+   "icon": "keepassxc"
+  },
+  {
+   "attr": "bitwarden-desktop",
+   "name": "Bitwarden",
+   "desc": "Password manager that syncs.",
+   "cat": "Privacy & Security",
+   "icon": "bitwarden-desktop"
+  },
+  {
+   "attr": "proton-pass",
+   "name": "Proton Pass",
+   "desc": "Proton's password manager.",
+   "cat": "Privacy & Security",
+   "icon": "proton-pass"
+  },
+  {
+   "attr": "protonvpn-gui",
+   "name": "Proton VPN",
+   "desc": "Proton's VPN app.",
+   "cat": "Privacy & Security",
+   "icon": "protonvpn-gui"
+  },
+  {
+   "attr": "veracrypt",
+   "name": "VeraCrypt",
+   "desc": "Encrypt drives and folders.",
+   "cat": "Privacy & Security",
+   "icon": "veracrypt"
+  },
+  {
+   "attr": "onionshare",
+   "name": "OnionShare",
+   "desc": "Share files anonymously over Tor.",
+   "cat": "Privacy & Security",
+   "icon": "onionshare"
+  },
+  {
+   "attr": "mat2",
+   "name": "Metadata Cleaner",
+   "desc": "Remove hidden info from photos and files.",
+   "cat": "Privacy & Security",
+   "icon": "mat2"
+  },
+  {
+   "attr": "ledger-live-desktop",
+   "name": "Ledger Live",
+   "desc": "Manage your Ledger hardware wallet.",
+   "cat": "Money & Crypto",
+   "icon": "ledger-live-desktop"
+  },
+  {
+   "attr": "electrum",
+   "name": "Electrum",
+   "desc": "Lightweight Bitcoin wallet.",
+   "cat": "Money & Crypto",
+   "icon": "electrum"
+  },
+  {
+   "attr": "sparrow",
+   "name": "Sparrow",
+   "desc": "Bitcoin wallet for hardware wallets.",
+   "cat": "Money & Crypto",
+   "icon": "sparrow"
+  },
+  {
+   "attr": "monero-gui",
+   "name": "Monero",
+   "desc": "Official Monero wallet.",
+   "cat": "Money & Crypto",
+   "icon": "monero-gui"
+  },
+  {
+   "attr": "feather",
+   "name": "Feather",
+   "desc": "Lightweight Monero wallet.",
+   "cat": "Money & Crypto",
+   "icon": "feather"
+  },
+  {
+   "attr": "exodus",
+   "name": "Exodus",
+   "desc": "Multi-coin wallet.",
+   "cat": "Money & Crypto",
+   "icon": "exodus"
+  },
+  {
+   "attr": "qbittorrent",
+   "name": "qBittorrent",
+   "desc": "Download torrents.",
+   "cat": "Utilities",
+   "icon": "qbittorrent"
+  },
+  {
+   "attr": "localsend",
+   "name": "LocalSend",
+   "desc": "Send files to your phone over Wi-Fi, like AirDrop.",
+   "cat": "Utilities",
+   "icon": "localsend"
+  },
+  {
+   "attr": "flameshot",
+   "name": "Flameshot",
+   "desc": "Screenshots with arrows and text.",
+   "cat": "Utilities",
+   "icon": "flameshot"
+  },
+  {
+   "attr": "gnome-calculator",
+   "name": "Calculator",
+   "desc": "Simple calculator.",
+   "cat": "Utilities",
+   "icon": "gnome-calculator"
+  },
+  {
+   "attr": "nautilus",
+   "name": "Files",
+   "desc": "File manager.",
+   "cat": "Utilities",
+   "icon": "nautilus"
+  },
+  {
+   "attr": "file-roller",
+   "name": "Archive Manager",
+   "desc": "Open zip and rar files.",
+   "cat": "Utilities",
+   "icon": "file-roller"
+  },
+  {
+   "attr": "gparted",
+   "name": "GParted",
+   "desc": "Partition and format drives.",
+   "cat": "Utilities",
+   "icon": "gparted"
+  },
+  {
+   "attr": "baobab",
+   "name": "Disk Usage",
+   "desc": "See what's filling your drive.",
+   "cat": "Utilities",
+   "icon": "baobab"
+  },
+  {
+   "attr": "btop",
+   "name": "btop",
+   "desc": "Pretty task manager in the terminal.",
+   "cat": "Utilities",
+   "icon": "btop"
+  },
+  {
+   "attr": "rustdesk",
+   "name": "RustDesk",
+   "desc": "Remote desktop, like TeamViewer.",
+   "cat": "Utilities",
+   "icon": "rustdesk"
+  },
+  {
+   "attr": "remmina",
+   "name": "Remmina",
+   "desc": "Connect to other computers remotely.",
+   "cat": "Utilities",
+   "icon": "remmina"
+  },
+  {
+   "attr": "ghostty",
+   "name": "Ghostty",
+   "desc": "Fast, good-looking terminal.",
+   "cat": "Utilities",
+   "icon": "ghostty"
+  },
+  {
+   "attr": "alacritty",
+   "name": "Alacritty",
+   "desc": "GPU-accelerated terminal.",
+   "cat": "Utilities",
+   "icon": "alacritty"
+  },
+  {
+   "attr": "kitty",
+   "name": "kitty",
+   "desc": "Terminal with tabs and splits.",
+   "cat": "Utilities",
+   "icon": "kitty"
+  },
+  {
+   "attr": "gnome-disk-utility",
+   "name": "Disks",
+   "desc": "Format drives and make bootable USBs.",
+   "cat": "Utilities",
+   "icon": "gnome-disk-utility"
+  },
+  {
+   "attr": "impression",
+   "name": "Impression",
+   "desc": "Make bootable USB drives.",
+   "cat": "Utilities",
+   "icon": ""
+  }
+ ]
+}

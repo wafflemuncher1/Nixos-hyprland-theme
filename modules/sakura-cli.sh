@@ -126,7 +126,13 @@ cmd_apps() {
             done
             echo "run 'sakura rebuild' to uninstall"
             ;;
-        *) die "apps: list | search <words> | add <pkg> | remove <pkg>" ;;
+        catalog)  # the App Library: hand-picked apps by category, marked if you have them
+            local cat="$DIR/config/sessions/hyprland/scripts/quickshell/sakura/assets/app-catalog.json"
+            [ -f "$cat" ] || die "app catalog not found"
+            jq -c --argjson mine "$(jq -c '.apps // []' "$JSON")" \
+                '.apps |= map(. + {added: (.attr as $a | $mine | index($a) != null)})' "$cat"
+            ;;
+        *) die "apps: list | search <words> | add <pkg> | remove <pkg> | catalog" ;;
     esac
 }
 
@@ -1554,6 +1560,7 @@ sakura — Sakura control
   sakura apps search <words>      search nixpkgs
   sakura apps add <pkg>           add an app (then rebuild)
   sakura apps remove <pkg>        remove an app (then rebuild)
+  sakura apps catalog             the App Library (hand-picked apps by category)
 
   sakura coins list|search|add|remove|move   crypto watchlist (CoinGecko ids)
   sakura markets currency|alert-add|alert-remove
