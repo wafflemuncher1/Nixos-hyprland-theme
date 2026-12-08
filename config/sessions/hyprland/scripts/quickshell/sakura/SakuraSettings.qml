@@ -85,7 +85,6 @@ Item {
     readonly property string iNix:     ic(0xF313)
     readonly property string iHome:    ic(0xF02DC)
     readonly property string iUser:    ic(0xF0004)
-    readonly property string iLaptop:  ic(0xF0322)
     readonly property string iCpu:     ic(0xF0EE0)
     readonly property string iGpu:     ic(0xF08AE)
     readonly property string iRam:     ic(0xF035B)
@@ -97,6 +96,11 @@ Item {
     readonly property string iCopy:    ic(0xF018F)
     readonly property string iImage:   ic(0xF02E9)
     readonly property string iEdit:    ic(0xF03EB)
+    readonly property string iKeyboard: ic(0xF030C)
+    readonly property string iMouse:   ic(0xF037D)
+    readonly property string iRocket:  ic(0xF14DE)
+    readonly property string iSun:     ic(0xF05A8)
+    readonly property string iLaptop:  ic(0xF0322)
     readonly property string iMail:    ic(0xF01EE)
     readonly property string iUpdate:  ic(0xF06B0)
     readonly property string iLinux:   ic(0xF033D)
@@ -128,12 +132,14 @@ Item {
     readonly property int pProfile: 1
     readonly property int pLook: 2
     readonly property int pBar: 3
-    readonly property int pApps: 4
-    readonly property int pMarkets: 5
-    readonly property int pNetwork: 6
-    readonly property int pKeys: 7
-    readonly property int pSystem: 8
-    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "apps", "markets", "network", "keys", "system"]
+    readonly property int pKeyboard: 4
+    readonly property int pDisplay: 5
+    readonly property int pApps: 6
+    readonly property int pMarkets: 7
+    readonly property int pNetwork: 8
+    readonly property int pKeys: 9
+    readonly property int pSystem: 10
+    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "apps", "markets", "network", "keys", "system"]
     property int tab: pHome
     function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
     onActiveModeChanged: goTo(activeMode)
@@ -197,6 +203,12 @@ Item {
         { title: "Bar",        icon: iBar,    group: "LOOK",
           sub: "What shows in your top bar. Changes show instantly.",
           keys: "bar topbar top panel clock time 24 hour seconds workspaces media music vpn crypto ticker modules" },
+        { title: "Keyboard & Input", icon: iKeyboard, group: "DEVICE",
+          sub: "Shortcuts, keyboard layouts, mouse and touchpad, apps that open at login.",
+          keys: "keyboard shortcuts keybinds hotkeys keys layout language typing repeat mouse touchpad trackpad pointer speed scroll natural tap click startup autostart login launch" },
+        { title: "Display & Power", icon: iMonitor, group: "DEVICE",
+          sub: "Screens, brightness, night light, battery and sleep.",
+          keys: "display screen monitor resolution refresh rate hz scale size brightness night light blue warm power battery charge limit performance saver sleep lock idle lid suspend" },
         { title: "Apps",       icon: iApps,   group: "APPS",
           sub: "Add or remove apps. They install the next time you apply changes.",
           keys: "apps app install programs software packages add remove uninstall browser chrome firefox discord" },
@@ -399,6 +411,129 @@ Item {
         { key: "usd", label: "$ USD" }, { key: "eur", label: "€ EUR" }, { key: "gbp", label: "£ GBP" }, { key: "cad", label: "C$ CAD" },
         { key: "aud", label: "A$ AUD" }, { key: "jpy", label: "¥ JPY" }, { key: "chf", label: "CHF" }, { key: "inr", label: "₹ INR" }
     ]
+
+    // ---- Keyboard & Input ----
+    property var keysList: []
+    property string keysQuery: ""
+    property var keyEdit: null            // {mode: "add"|"set", id, label, mods: [], key, cmd}
+    property var input: ({ layouts: "us", "switch": "alt_shift", repeat_rate: 25, repeat_delay: 600, sensitivity: 0, accel: true,
+                           natural_scroll: false, tap_to_click: true, dwt: true, scroll_factor: 100 })
+    property var layoutsAll: []
+    property string layoutQuery: ""
+    property var startupList: []
+    property var installedApps: []
+    property string startupQuery: ""
+    readonly property var layoutCodes: String(input.layouts || "us").split(",").filter(x => x !== "")
+    readonly property var keysShown: {
+        let q = keysQuery.trim().toLowerCase();
+        if (q === "") return keysList;
+        return keysList.filter(k => (k.label + " " + k.mods + " " + k.keyLabel + " " + (k.group || "")).toLowerCase().indexOf(q) !== -1);
+    }
+    function layoutName(code) { let l = layoutsAll.find(x => x.code === code); return l ? l.name : code.toUpperCase(); }
+    function appMatches(q, limit) {
+        q = String(q || "").trim().toLowerCase();
+        if (q === "") return [];
+        return installedApps.filter(a => a.name.toLowerCase().indexOf(q) !== -1 || a.cmd.toLowerCase().indexOf(q) !== -1).slice(0, limit || 6);
+    }
+    Cmd { id: keysCmd }
+    Cmd { id: inputCmd }
+    Cmd { id: layoutsCmd }
+    Cmd { id: startupCmd }
+    Cmd { id: installedCmd }
+    function refreshKeys() { keysCmd.go(["sakura", "keys", "list"], (c, out) => { try { keysList = JSON.parse(out); } catch (e) {} }); }
+    function refreshKeyboard() {
+        refreshKeys();
+        inputCmd.go(["sakura", "input", "get"], (c, out) => { try { input = JSON.parse(out); } catch (e) {} });
+        startupCmd.go(["sakura", "startup", "list"], (c, out) => { try { startupList = JSON.parse(out); } catch (e) {} });
+        if (layoutsAll.length === 0) layoutsCmd.go(["sakura", "input", "layouts"], (c, out) => { try { layoutsAll = JSON.parse(out); } catch (e) {} });
+        if (installedApps.length === 0) installedCmd.go(["sakura", "startup", "apps"], (c, out) => { try { installedApps = JSON.parse(out); } catch (e) {} });
+    }
+    function keyAction(args, msg) {
+        enqueue(["sakura", "keys"].concat(args), (code, out) => {
+            if (code === 0) {
+                let rep = String(out).split("\n").find(l => l.startsWith("replaced: "));
+                toast(rep ? ("Done. Replaced \"" + rep.slice(10) + "\"") : msg);
+            }
+            refreshKeys();
+        });
+    }
+    function startKeyEdit(k) {
+        keyEdit = k ? { mode: "set", id: k.id, label: k.label, mods: k.mods === "" ? [] : k.mods.split(" "), key: k.key, cmd: "" }
+                    : { mode: "add", id: "", label: "", mods: ["SUPER"], key: "", cmd: "" };
+    }
+    function toggleEditMod(m) {
+        let e = Object.assign({}, keyEdit); let mods = e.mods.slice();
+        let i = mods.indexOf(m); if (i >= 0) mods.splice(i, 1); else mods.push(m);
+        e.mods = mods; keyEdit = e;
+    }
+    function saveKeyEdit(key, cmd) {
+        key = String(key || "").trim(); cmd = String(cmd || "").trim();
+        if (!/^[A-Za-z0-9_]{1,24}$/.test(key)) { toast("Type one key, like B, F5 or Return", true); return; }
+        let mods = keyEdit.mods.join(" ");
+        if (keyEdit.mode === "add") {
+            if (cmd === "") { toast("Pick an app or type a command", true); return; }
+            keyAction(["add", mods, key, cmd], "Shortcut added");
+        } else keyAction(["set", keyEdit.id, mods, key], "Shortcut changed");
+        keyEdit = null;
+    }
+    function setInput(k, v) {
+        let i = Object.assign({}, input); i[k] = v; input = i;
+        enqueue(["sakura", "input", "set", k, String(v)], (code) => { if (code !== 0) refreshKeyboard(); });
+    }
+    function addLayout(code) {
+        if (layoutCodes.indexOf(code) !== -1) return;
+        if (layoutCodes.length >= 4) { toast("Up to 4 layouts", true); return; }
+        setInput("layouts", layoutCodes.concat([code]).join(","));
+        layoutQuery = ""; toast("Added " + layoutName(code));
+    }
+    function removeLayout(code) {
+        if (layoutCodes.length <= 1) return;
+        setInput("layouts", layoutCodes.filter(c => c !== code).join(","));
+    }
+    function startupAdd(cmd, name) {
+        enqueue(["sakura", "startup", "add", cmd, name], (code) => {
+            if (code === 0) toast(name + " will open when you log in");
+            startupCmd.go(["sakura", "startup", "list"], (c, out) => { try { startupList = JSON.parse(out); } catch (e) {} });
+        });
+        startupQuery = "";
+    }
+    function startupRemove(i) {
+        let l = startupList.slice(); l.splice(i, 1); startupList = l;
+        enqueue(["sakura", "startup", "remove", String(i)], () => {
+            startupCmd.go(["sakura", "startup", "list"], (c, out) => { try { startupList = JSON.parse(out); } catch (e) {} });
+        });
+    }
+
+    // ---- Display & Power ----
+    property var disp: ({ monitors: [], brightness: -1, pending: null, night: { on: false, temp: 4500, available: true } })
+    property var power: ({ idle: { lock: 5, screen: 0, sleep: 15 }, lid: "suspend", appliedLid: "suspend", profiles: [], profile: "",
+                           canLimit: false, chargeLimit: 100, battery: null })
+    property int pendingLeft: 0
+    Cmd { id: dispCmd }
+    Cmd { id: powerCmd }
+    function refreshDisplay() {
+        dispCmd.go(["sakura", "display", "get"], (c, out) => {
+            try { disp = JSON.parse(out); pendingLeft = disp.pending ? disp.pending.left : 0; } catch (e) {}
+        });
+        powerCmd.go(["sakura", "power", "get"], (c, out) => { try { power = JSON.parse(out); } catch (e) {} });
+    }
+    function displaySet(name, mode, scale) {
+        enqueue(["sakura", "display", "set", name, mode, String(scale)], (code) => { refreshDisplay(); });
+    }
+    function displayKeep() { enqueue(["sakura", "display", "keep"], () => { toast("Screen settings kept"); refreshDisplay(); }); }
+    function displayRevert() { enqueue(["sakura", "display", "revert"], () => refreshDisplay()); }
+    function powerAction(args, msg, optimistic) {
+        if (optimistic) power = optimistic(JSON.parse(JSON.stringify(power)));
+        enqueue(["sakura", "power"].concat(args), (code) => { if (code === 0 && msg) toast(msg); refreshDisplay(); });
+    }
+    function nightAction(args, optimistic) {
+        let d = JSON.parse(JSON.stringify(disp)); disp = optimistic(d);
+        enqueue(["sakura", "display", "night"].concat(args), () => refreshDisplay());
+    }
+    Timer {
+        interval: 1000; repeat: true; running: window.pendingLeft > 0
+        onTriggered: { window.pendingLeft -= 1; if (window.pendingLeft <= 0) Qt.callLater(window.refreshDisplay); }
+    }
 
     // ---- Network & Privacy ----
     property var net: ({ vpn: { profile: "", autoconnect: false, killswitch: false }, dns: "auto", tor: true, tailscale: true,
@@ -653,6 +788,8 @@ Item {
         if (tab === pProfile) refreshAvatars();
         if (tab === pHome) refreshSys();
         if (tab === pNetwork) { refreshNet(); refreshSecrets(); }
+        if (tab === pKeyboard) refreshKeyboard();
+        if (tab === pDisplay) refreshDisplay();
     }
 
     // -------------------------------------------------------------------------
@@ -880,6 +1017,7 @@ Item {
         property string suffix: ""
         property int decimals: 0
         property real displayScale: 1          // e.g. 100 to show 1.15 as "115"
+        property string zeroLabel: ""          // e.g. "Never" instead of "0 min"
         signal moved(real v)
         spacing: window.s(6)
         opacity: st.enabled ? 1 : 0.4
@@ -897,7 +1035,7 @@ Item {
         Text {
             Layout.preferredWidth: window.s(58)
             horizontalAlignment: Text.AlignHCenter
-            text: (st.value * st.displayScale).toFixed(st.decimals) + st.suffix
+            text: (st.zeroLabel !== "" && st.value === 0) ? st.zeroLabel : (st.value * st.displayScale).toFixed(st.decimals) + st.suffix
             font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text
         }
         Rectangle {
@@ -2298,6 +2436,575 @@ Item {
                                                 onAccepted: window.addAlert(text)
                                             }
                                             Btn { primary: true; tint: window.yellow; label: "Add"; icon: window.iBell; enabled: alertValue.text.trim() !== ""; onClicked: window.addAlert(alertValue.text) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // KEYBOARD & INPUT
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pKeyboard
+
+                            // ---- shortcuts ----
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                spacing: window.s(12)
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(10)
+                                    Field {
+                                        id: keysSearch
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(44)
+                                        icon: window.iSearch
+                                        placeholder: "Find a shortcut…"
+                                        onTextChanged: window.keysQuery = text
+                                    }
+                                    Btn { Layout.preferredHeight: window.s(44); primary: true; label: "Add shortcut"; icon: window.iPlus; onClicked: window.startKeyEdit(null) }
+                                }
+
+                                // editor (add or change)
+                                Rectangle {
+                                    visible: window.keyEdit !== null
+                                    Layout.fillWidth: true
+                                    implicitHeight: kedCol.implicitHeight + window.s(30)
+                                    radius: window.s(16)
+                                    color: window.alpha(window.pink, 0.08)
+                                    border.width: 1; border.color: window.alpha(window.pink, 0.35)
+                                    ColumnLayout {
+                                        id: kedCol
+                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                        anchors.margins: window.s(15)
+                                        spacing: window.s(10)
+                                        Text {
+                                            text: window.keyEdit && window.keyEdit.mode === "set" ? ("New keys for \"" + window.keyEdit.label + "\"") : "New shortcut"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: ["SUPER", "CTRL", "ALT", "SHIFT"]
+                                                delegate: Rectangle {
+                                                    id: mk
+                                                    required property var modelData
+                                                    readonly property bool on: window.keyEdit !== null && window.keyEdit.mods.indexOf(modelData) !== -1
+                                                    implicitWidth: mkT.implicitWidth + window.s(22); implicitHeight: window.s(34); radius: window.s(10)
+                                                    color: mk.on ? window.pink : (mkMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.6))
+                                                    Text { id: mkT; anchors.centerIn: parent; text: mk.modelData === "SUPER" ? "Super" : mk.modelData.charAt(0) + mk.modelData.slice(1).toLowerCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: mk.on ? window.crust : window.text }
+                                                    MouseArea { id: mkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.toggleEditMod(mk.modelData) }
+                                                }
+                                            }
+                                            Text { text: "+"; font.family: "JetBrains Mono"; font.pixelSize: window.s(16); font.weight: Font.Black; color: window.overlay1 }
+                                            Field {
+                                                id: kedKey
+                                                Layout.preferredWidth: window.s(150)
+                                                placeholder: "Key, like B"
+                                                text: window.keyEdit ? window.keyEdit.key : ""
+                                                onAccepted: kedSave.clicked()
+                                            }
+                                        }
+                                        Field {
+                                            id: kedCmd
+                                            visible: window.keyEdit !== null && window.keyEdit.mode === "add"
+                                            Layout.fillWidth: true
+                                            placeholder: "What it opens: an app name or a command"
+                                            onAccepted: kedSave.clicked()
+                                        }
+                                        Flow {
+                                            visible: kedCmd.visible && window.appMatches(kedCmd.text, 6).length > 0
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: kedCmd.visible ? window.appMatches(kedCmd.text, 6) : []
+                                                delegate: Rectangle {
+                                                    id: ksg
+                                                    required property var modelData
+                                                    height: window.s(28); width: ksgT.implicitWidth + window.s(18); radius: height / 2
+                                                    color: ksgMa.containsMouse ? window.alpha(window.pink, 0.25) : window.alpha(window.surface1, 0.6)
+                                                    Text { id: ksgT; anchors.centerIn: parent; text: ksg.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.text }
+                                                    MouseArea { id: ksgMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kedCmd.text = ksg.modelData.cmd }
+                                                }
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            Item { Layout.fillWidth: true }
+                                            Btn { label: "Cancel"; tint: window.overlay1; onClicked: { window.keyEdit = null; kedCmd.text = ""; } }
+                                            Btn { id: kedSave; primary: true; label: "Save"; icon: window.iCheck; onClicked: { window.saveKeyEdit(kedKey.text, kedCmd.text); kedCmd.text = ""; } }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    radius: window.s(16)
+                                    color: window.alpha(window.surface0, 0.3)
+                                    border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                    ListView {
+                                        id: keysView
+                                        anchors.fill: parent; anchors.margins: window.s(8)
+                                        clip: true; spacing: window.s(2)
+                                        model: window.keysShown
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        section.property: "group"
+                                        section.criteria: ViewSection.FullString
+                                        section.delegate: Item {
+                                            required property string section
+                                            width: keysView.width; height: window.s(32)
+                                            Text {
+                                                anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.bottom: parent.bottom; anchors.bottomMargin: window.s(6)
+                                                text: (section === "" ? "ADDED BY YOU" : section.toUpperCase())
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                        }
+                                        delegate: Rectangle {
+                                            id: kbr
+                                            required property var modelData
+                                            width: keysView.width - window.s(8); height: window.s(44); radius: window.s(10)
+                                            color: kbrMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                            opacity: kbr.modelData.off ? 0.5 : 1
+                                            MouseArea { id: kbrMa; anchors.fill: parent; hoverEnabled: true }
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
+                                                spacing: window.s(10)
+                                                Text {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; elide: Text.ElideRight
+                                                    text: kbr.modelData.label
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text
+                                                }
+                                                Rectangle {
+                                                    visible: kbr.modelData.changed === true || kbr.modelData.custom === true || kbr.modelData.off === true
+                                                    implicitWidth: ktag.implicitWidth + window.s(12); implicitHeight: window.s(18); radius: height / 2
+                                                    color: window.alpha(kbr.modelData.off ? window.overlay1 : window.peach, 0.2)
+                                                    Text { id: ktag; anchors.centerIn: parent; text: kbr.modelData.off ? "off" : (kbr.modelData.custom ? "yours" : "changed"); font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: kbr.modelData.off ? window.subtext0 : window.peach }
+                                                }
+                                                Row {
+                                                    spacing: window.s(4)
+                                                    Repeater {
+                                                        model: (kbr.modelData.mods === "" ? [] : kbr.modelData.mods.split(" ").map(m => m === "SUPER" ? "Super" : m.charAt(0) + m.slice(1).toLowerCase())).concat([kbr.modelData.keyLabel])
+                                                        delegate: Rectangle {
+                                                            id: kc
+                                                            required property var modelData
+                                                            height: window.s(24); width: Math.max(height, kcT.implicitWidth + window.s(14)); radius: window.s(7)
+                                                            color: window.alpha(window.base, 0.8)
+                                                            border.width: 1; border.color: window.alpha(window.text, 0.12)
+                                                            Text { id: kcT; anchors.centerIn: parent; text: kc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.subtext1 }
+                                                        }
+                                                    }
+                                                }
+                                                Btn { icon: window.iEdit; tint: window.overlay1; implicitWidth: window.s(32); enabled: !kbr.modelData.off; onClicked: window.startKeyEdit(kbr.modelData) }
+                                                Btn {
+                                                    implicitWidth: window.s(32)
+                                                    icon: kbr.modelData.custom ? window.iClose : (kbr.modelData.off || kbr.modelData.changed ? window.iRestore : window.iPower)
+                                                    tint: kbr.modelData.custom || !(kbr.modelData.off || kbr.modelData.changed) ? window.red : window.green
+                                                    onClicked: {
+                                                        if (kbr.modelData.custom) window.keyAction(["remove", kbr.modelData.id], "Shortcut removed");
+                                                        else if (kbr.modelData.off || kbr.modelData.changed) window.keyAction(["on", kbr.modelData.from || kbr.modelData.id], "Back to the original keys");
+                                                        else window.keyAction(["off", kbr.modelData.id], "Shortcut turned off");
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flickable {
+                                id: kbRightFlick
+                                Layout.preferredWidth: window.s(400)
+                                Layout.maximumWidth: window.s(400)
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: kbRight.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: kbRight
+                                    width: kbRightFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Keyboard layouts"
+                                        icon: window.iKeyboard
+                                        tint: window.blue
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: window.layoutCodes
+                                                delegate: Rectangle {
+                                                    id: lc
+                                                    required property var modelData
+                                                    height: window.s(32); width: lcRow.implicitWidth + window.s(20); radius: height / 2
+                                                    color: window.alpha(window.blue, 0.18)
+                                                    Row {
+                                                        id: lcRow; anchors.centerIn: parent; spacing: window.s(8)
+                                                        Text { text: lc.modelData.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.blue; anchors.verticalCenter: parent.verticalCenter }
+                                                        Text { text: window.layoutName(lc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.text; anchors.verticalCenter: parent.verticalCenter }
+                                                        Text {
+                                                            visible: window.layoutCodes.length > 1
+                                                            text: "×"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: lcx.containsMouse ? window.red : window.overlay1
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            MouseArea { id: lcx; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(lc.modelData) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Field {
+                                            Layout.fillWidth: true
+                                            icon: window.iSearch
+                                            placeholder: "Add a layout… (german, spanish)"
+                                            text: window.layoutQuery
+                                            onTextChanged: window.layoutQuery = text
+                                        }
+                                        Repeater {
+                                            model: window.layoutQuery.trim().length < 2 ? [] : window.layoutsAll.filter(l => (l.name + " " + l.code).toLowerCase().indexOf(window.layoutQuery.trim().toLowerCase()) !== -1).slice(0, 5)
+                                            delegate: Rectangle {
+                                                id: lr
+                                                required property var modelData
+                                                Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
+                                                color: lrMa.containsMouse ? window.alpha(window.blue, 0.15) : "transparent"
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
+                                                    Text { text: lr.modelData.code.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.blue; Layout.preferredWidth: window.s(36) }
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: lr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.text }
+                                                    Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.blue }
+                                                }
+                                                MouseArea { id: lrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.addLayout(lr.modelData.code) }
+                                            }
+                                        }
+                                        SettingRow {
+                                            visible: window.layoutCodes.length > 1
+                                            label: "Switch with"
+                                            Segmented {
+                                                tint: window.blue
+                                                options: [{ key: "alt_shift", label: "Alt+Shift" }, { key: "ctrl_shift", label: "Ctrl+Shift" }, { key: "caps", label: "Caps" }]
+                                                current: window.input["switch"]
+                                                onPicked: key => window.setInput("switch", key)
+                                            }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Typing"
+                                        icon: window.iKeyboard
+                                        tint: window.mauve
+                                        SettingRow { label: "Repeat delay"; sub: "How long to hold a key before it repeats"; Stepper { value: window.input.repeat_delay || 600; from: 150; to: 1000; stepSize: 50; suffix: "ms"; onMoved: v => window.setInput("repeat_delay", v) } }
+                                        SettingRow { label: "Repeat speed"; sub: "Letters per second while held"; Stepper { value: window.input.repeat_rate || 25; from: 10; to: 80; stepSize: 5; onMoved: v => window.setInput("repeat_rate", v) } }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Mouse & touchpad"
+                                        icon: window.iMouse
+                                        tint: window.peach
+                                        SettingRow { label: "Pointer speed"; Stepper { value: window.input.sensitivity || 0; from: -100; to: 100; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("sensitivity", v) } }
+                                        SettingRow { label: "Acceleration"; sub: "Faster moves go further"; Toggle { checked: window.input.accel === true; onToggled: on => window.setInput("accel", on) } }
+                                        SettingRow { label: "Natural scrolling"; sub: "Touchpad scrolls like a phone"; Toggle { checked: window.input.natural_scroll === true; onToggled: on => window.setInput("natural_scroll", on) } }
+                                        SettingRow { label: "Tap to click"; Toggle { checked: window.input.tap_to_click !== false; onToggled: on => window.setInput("tap_to_click", on) } }
+                                        SettingRow { label: "Ignore touchpad while typing"; Toggle { checked: window.input.dwt !== false; onToggled: on => window.setInput("dwt", on) } }
+                                        SettingRow { label: "Scroll speed"; Stepper { value: window.input.scroll_factor || 100; from: 20; to: 300; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("scroll_factor", v) } }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Open at login"
+                                        icon: window.iRocket
+                                        tint: window.green
+                                        subtitle: "Apps that start by themselves when you log in."
+                                        Repeater {
+                                            model: window.startupList
+                                            delegate: RowLayout {
+                                                id: su
+                                                required property var modelData
+                                                required property int index
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                                                    Text { text: su.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: su.modelData.cmd; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                }
+                                                Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); onClicked: window.startupRemove(su.index) }
+                                            }
+                                        }
+                                        Field {
+                                            Layout.fillWidth: true
+                                            icon: window.iSearch
+                                            placeholder: "Add an app… (discord, steam)"
+                                            text: window.startupQuery
+                                            onTextChanged: window.startupQuery = text
+                                            onAccepted: { let m = window.appMatches(text, 1); if (m.length) window.startupAdd(m[0].cmd, m[0].name); else if (text.trim() !== "") window.startupAdd(text.trim(), ""); }
+                                        }
+                                        Repeater {
+                                            model: window.appMatches(window.startupQuery, 5)
+                                            delegate: Rectangle {
+                                                id: sa
+                                                required property var modelData
+                                                Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
+                                                color: saMa.containsMouse ? window.alpha(window.green, 0.15) : "transparent"
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: sa.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                    Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.green }
+                                                }
+                                                MouseArea { id: saMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.startupAdd(sa.modelData.cmd, sa.modelData.name) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // DISPLAY & POWER
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pDisplay
+
+                            Flickable {
+                                id: dpLeftFlick
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: dpLeft.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: dpLeft
+                                    width: dpLeftFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    // keep-or-undo banner
+                                    Rectangle {
+                                        visible: window.pendingLeft > 0
+                                        Layout.fillWidth: true
+                                        implicitHeight: window.s(64)
+                                        radius: window.s(14)
+                                        color: window.alpha(window.yellow, 0.14)
+                                        border.width: 1; border.color: window.alpha(window.yellow, 0.45)
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.margins: window.s(14)
+                                            spacing: window.s(10)
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 0
+                                                Text { text: "Keep these screen settings?"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                Text { text: "Going back in " + window.pendingLeft + "s"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.yellow }
+                                            }
+                                            Btn { label: "Undo"; tint: window.overlay1; onClicked: window.displayRevert() }
+                                            Btn { primary: true; tint: window.green; label: "Keep"; icon: window.iCheck; onClicked: window.displayKeep() }
+                                        }
+                                    }
+
+                                    Repeater {
+                                        model: window.disp.monitors
+                                        delegate: Card {
+                                            id: mon
+                                            required property var modelData
+                                            readonly property var resList: {
+                                                let seen = [], out = [];
+                                                (mon.modelData.modes || []).forEach(m => { let k = m.w + "x" + m.h; if (seen.indexOf(k) === -1) { seen.push(k); out.push({ w: m.w, h: m.h, key: k }); } });
+                                                return out.slice(0, 8);
+                                            }
+                                            readonly property var rates: (mon.modelData.modes || []).filter(m => m.w === mon.modelData.width && m.h === mon.modelData.height).map(m => m.r)
+                                            Layout.fillWidth: true
+                                            title: (mon.modelData.make + " " + mon.modelData.model).trim() || mon.modelData.name
+                                            subtitle: mon.modelData.name + " · " + mon.modelData.width + "×" + mon.modelData.height + " at " + Math.round(mon.modelData.refresh) + "Hz · " + Math.round(mon.modelData.scale * 100) + "% size"
+                                            icon: window.iMonitor
+                                            tint: window.blue
+
+                                            Text { text: "RESOLUTION"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Flow {
+                                                Layout.fillWidth: true; spacing: window.s(6)
+                                                Repeater {
+                                                    model: mon.resList
+                                                    delegate: Rectangle {
+                                                        id: rc
+                                                        required property var modelData
+                                                        readonly property bool on: rc.modelData.w === mon.modelData.width && rc.modelData.h === mon.modelData.height
+                                                        height: window.s(30); width: rcT.implicitWidth + window.s(20); radius: height / 2
+                                                        color: rc.on ? window.blue : (rcMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Text { id: rcT; anchors.centerIn: parent; text: rc.modelData.w + "×" + rc.modelData.h; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rc.on ? window.crust : window.text }
+                                                        MouseArea {
+                                                            id: rcMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            onClicked: { if (rc.on) return; let best = mon.modelData.modes.find(m => m.w === rc.modelData.w && m.h === rc.modelData.h); window.displaySet(mon.modelData.name, best.mode, mon.modelData.scale); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text { text: "REFRESH RATE"; visible: mon.rates.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Flow {
+                                                visible: mon.rates.length > 1
+                                                Layout.fillWidth: true; spacing: window.s(6)
+                                                Repeater {
+                                                    model: mon.rates
+                                                    delegate: Rectangle {
+                                                        id: rr
+                                                        required property var modelData
+                                                        readonly property bool on: Math.abs(rr.modelData - mon.modelData.refresh) < 0.5
+                                                        height: window.s(30); width: rrT.implicitWidth + window.s(20); radius: height / 2
+                                                        color: rr.on ? window.blue : (rrMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Text { id: rrT; anchors.centerIn: parent; text: Math.round(rr.modelData) + " Hz"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rr.on ? window.crust : window.text }
+                                                        MouseArea {
+                                                            id: rrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            onClicked: if (!rr.on) window.displaySet(mon.modelData.name, mon.modelData.width + "x" + mon.modelData.height + "@" + rr.modelData, mon.modelData.scale)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: "Size of everything"
+                                                sub: "Bigger is easier to read, smaller fits more"
+                                                Segmented {
+                                                    tint: window.blue
+                                                    options: [{ key: "1", label: "100%" }, { key: "1.25", label: "125%" }, { key: "1.5", label: "150%" }, { key: "1.75", label: "175%" }, { key: "2", label: "200%" }]
+                                                    current: String(Math.round(mon.modelData.scale * 100) / 100)
+                                                    onPicked: key => window.displaySet(mon.modelData.name, "same", key)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Btn {
+                                        Layout.fillWidth: true
+                                        label: (window.disp.monitors || []).length > 1 ? "Arrange your screens" : "Screen arranger"
+                                        icon: window.iMonitor; tint: window.blue
+                                        onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle monitors"])
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Brightness & night light"
+                                        icon: window.iSun
+                                        tint: window.yellow
+                                        SettingRow {
+                                            visible: window.disp.brightness >= 0
+                                            label: "Brightness"
+                                            Stepper {
+                                                value: window.disp.brightness; from: 5; to: 100; stepSize: 5; suffix: "%"
+                                                onMoved: v => { let d = Object.assign({}, window.disp); d.brightness = v; window.disp = d; window.enqueue(["sakura", "display", "brightness", String(v)], null); }
+                                            }
+                                        }
+                                        SettingRow {
+                                            label: "Night light"
+                                            sub: window.disp.night.available === false ? "Apply your changes once to turn this on" : "Warmer colors that are easier on your eyes at night"
+                                            Toggle {
+                                                enabled: window.disp.night.available !== false
+                                                checked: window.disp.night.on === true
+                                                onToggled: on => window.nightAction([on ? "on" : "off"], d => { d.night.on = on; return d; })
+                                            }
+                                        }
+                                        SettingRow {
+                                            label: "Warmth"
+                                            sub: "Lower is warmer"
+                                            Stepper {
+                                                enabled: window.disp.night.on === true
+                                                value: window.disp.night.temp || 4500; from: 2500; to: 6000; stepSize: 250; suffix: "K"
+                                                onMoved: v => window.nightAction(["temp", String(v)], d => { d.night.temp = v; return d; })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flickable {
+                                id: dpRightFlick
+                                Layout.preferredWidth: window.s(400)
+                                Layout.maximumWidth: window.s(400)
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: dpRight.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: dpRight
+                                    width: dpRightFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Power mode"
+                                        icon: window.iPower
+                                        tint: window.green
+                                        visible: (window.power.profiles || []).length > 0
+                                        Segmented {
+                                            tint: window.green
+                                            options: (window.power.profiles || []).map(p => ({ key: p, label: p === "power-saver" ? "Battery saver" : (p === "balanced" ? "Balanced" : "Performance") }))
+                                            current: window.power.profile || ""
+                                            onPicked: key => window.powerAction(["profile", key], "", p => { p.profile = key; return p; })
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Battery"
+                                        icon: window.iBattery
+                                        tint: window.teal
+                                        visible: window.power.battery !== null && window.power.battery !== undefined
+                                        Text {
+                                            text: window.power.battery ? (window.power.battery.percent + "% · " + window.power.battery.status) : ""
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                        }
+                                        SettingRow {
+                                            visible: window.power.canLimit === true
+                                            label: "Stop charging at"
+                                            sub: "80% keeps the battery healthy for more years"
+                                            Segmented {
+                                                tint: window.teal
+                                                options: [{ key: "60", label: "60%" }, { key: "80", label: "80%" }, { key: "100", label: "100%" }]
+                                                current: String(window.power.chargeLimit || 100)
+                                                onPicked: key => window.powerAction(["charge-limit", key], "Charging stops at " + key + "%", p => { p.chargeLimit = Number(key); return p; })
+                                            }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "When you step away"
+                                        icon: window.iClock
+                                        tint: window.mauve
+                                        SettingRow { label: "Lock the screen after"; Stepper { value: window.power.idle.lock; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "lock", String(v)], "", p => { p.idle.lock = v; return p; }) } }
+                                        SettingRow { label: "Turn the screen off after"; Stepper { value: window.power.idle.screen; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "screen", String(v)], "", p => { p.idle.screen = v; return p; }) } }
+                                        SettingRow { label: "Go to sleep after"; Stepper { value: window.power.idle.sleep; from: 0; to: 240; stepSize: 5; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "sleep", String(v)], "", p => { p.idle.sleep = v; return p; }) } }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Closing the lid"
+                                        icon: window.iLaptop
+                                        tint: window.peach
+                                        Segmented {
+                                            tint: window.peach
+                                            options: [{ key: "suspend", label: "Sleep" }, { key: "lock", label: "Just lock" }, { key: "ignore", label: "Nothing" }]
+                                            current: window.power.lid || "suspend"
+                                            onPicked: key => window.powerAction(["lid", key], "", p => { p.lid = key; return p; })
+                                        }
+                                        Text {
+                                            visible: (window.power.lid || "suspend") !== (window.power.appliedLid || "suspend")
+                                            text: "Takes effect after you Apply."
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
                                         }
                                     }
                                 }

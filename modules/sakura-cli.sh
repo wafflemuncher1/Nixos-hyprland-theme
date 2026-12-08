@@ -7,7 +7,7 @@
 
 set -uo pipefail
 
-SAKURA_VERSION="0.4.0"
+SAKURA_VERSION="0.5.0"
 ME="${USER:-$(id -un)}"
 
 SECRETS_DIR="/etc/sakura/secrets"
@@ -26,7 +26,7 @@ MATUGEN_RELOAD="$HOME/.config/hypr/scripts/quickshell/wallpaper/matugen_reload.s
 CRYPTO_CACHE="$RUN_DIR/../qs_crypto"
 
 # settings that apply instantly and never need a rebuild
-RUNTIME_KEYS='["coins","ui","markets","version"]'
+RUNTIME_KEYS='["coins","ui","markets","version","shortcuts","input","startup","display"]'
 
 # ---- where the config lives -------------------------------------------------
 find_dir() {
@@ -348,7 +348,9 @@ cmd_status() {
     if [ -f "$APPLIED" ]; then
         changes=$(jq -nc --slurpfile cur "$JSON" --slurpfile old "$APPLIED" --argjson rt "$RUNTIME_KEYS" '
             # network settings apply instantly, except the Wi-Fi MAC mode
-            def norm: delpaths([$rt[] | [.]]) | .network = {mac: (.network.mac // "preserve")};
+            # (network & power apply instantly too, except the Wi-Fi MAC mode and the lid)
+            def norm: delpaths([$rt[] | [.]]) | .network = {mac: (.network.mac // "preserve")}
+                      | .power = {lid: (.power.lid // "suspend")};
             ($cur[0] | norm) as $c | ($old[0] | norm) as $o |
             {
               same: (($c | tojson) == ($o | tojson)),
@@ -451,6 +453,565 @@ cmd_vpn_scan() {
             done
         done
     } | jq -sc 'unique_by(.path) | sort_by(.date) | reverse'
+}
+
+# ---- keys: keyboard shortcuts -----------------------------------------------
+# Built-in shortcuts live in config/sessions/hyprland/config/keybindings.conf
+# (never edited by Sakura). Your changes are kept in sakura.json → shortcuts
+# and written to ~/.config/hypr/sakura-keys.conf, which Hyprland loads last:
+# "off" entries become `unbind` lines, "add" entries become new binds.
+KEYS_CONF="$HOME/.config/hypr/sakura-keys.conf"
+KEYS_BUILTIN() { echo "$DIR/config/sessions/hyprland/config/keybindings.conf"; }
+
+# parse keybindings.conf -> JSON array of {type,mods,key,dispatcher,arg,group,id,label,keyLabel}
+keys_builtin_json() {
+    local f; f=$(KEYS_BUILTIN)
+    [ -f "$f" ] || { echo '[]'; return; }
+    awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        /^#[ \t]*─/ { g=$0; gsub(/─/, "", g); sub(/^#/, "", g); g=trim(g); next }
+        /^[ \t]*bind[a-z]*[ \t]*=/ {
+            t=$0; sub(/=.*/, "", t); t=trim(t)
+            r=$0; sub(/^[^=]*=/, "", r)
+            n=split(r, p, ",")
+            arg=""; for (i=4; i<=n; i++) arg = arg (i>4 ? "," : "") p[i]
+            printf "%s\t%s\t%s\t%s\t%s\t%s\n", t, trim(p[1]), trim(p[2]), trim(p[3]), trim(arg), g
+        }' "$f" | jq -Rsc "$KEYS_JQ_DEFS"'
+        [ split("\n")[] | select(length > 0) | split("\t")
+          | {type: .[0], mods: (.[1] | normmods), key: .[2], dispatcher: .[3], arg: .[4], group: .[5]}
+          | . + {id: ((.mods) + "+" + (.key | ascii_upcase))} | . + {label: bindlabel, keyLabel: (.key | keylabel)} ]'
+}
+
+KEYS_JQ_DEFS='
+def normmods: gsub("\\$mainMod"; "SUPER") | ascii_upcase | gsub("CONTROL"; "CTRL") | gsub("_"; " ")
+    | [splits("[ ]+") | select(length > 0)] as $m
+    | [("SUPER","CTRL","ALT","SHIFT") | select(. as $x | $m | index($x))] | join(" ");
+def keylabel: ascii_downcase as $l |
+    ({"mouse:272":"Left click","mouse:273":"Right click","mouse:274":"Middle click","return":"Enter","enter":"Enter",
+      "space":"Space","print":"PrtSc","xf86audiomute":"Mute key","xf86audiolowervolume":"Volume down key",
+      "xf86audioraisevolume":"Volume up key","xf86audiomicmute":"Mic mute key","xf86audioplay":"Play key",
+      "xf86audiopause":"Pause key","xf86audionext":"Next key","xf86audioprev":"Previous key",
+      "xf86monbrightnessup":"Brightness up key","xf86monbrightnessdown":"Brightness down key",
+      "xf86poweroff":"Power button","left":"←","right":"→","up":"↑","down":"↓"})[$l]
+    // (if length == 1 then ascii_upcase
+        elif ($l | startswith("xf86")) then (.[4:] | gsub("(?<a>[a-z])(?<b>[A-Z])"; "\(.a) \(.b)"))
+        else gsub("_"; " ") end);
+def nice: ({music:"music player",battery:"battery",wallpaper:"wallpaper picker",markets:"markets",network:"network",
+           focustime:"focus timer",volume:"volume mixer",clipboard:"clipboard history",monitors:"screen arrangement",
+           sakura:"Sakura settings",vpn:"VPN"})[ascii_downcase] // .;
+def dir: ({l:"left",r:"right",u:"up",d:"down"})[.] // .;
+def bindlabel:
+  if .dispatcher == "exec" then .arg as $a |
+    if ($a | test("qs_manager\\.sh (toggle|open) \\w+")) then "Open " + ($a | capture("(toggle|open) (?<w>\\w+)").w | nice)
+    elif ($a | test("qs_manager\\.sh \\d+ move")) then "Move window to workspace " + ($a | capture("sh (?<n>\\d+) move").n)
+    elif ($a | test("qs_manager\\.sh \\d+")) then "Go to workspace " + ($a | capture("sh (?<n>\\d+)").n)
+    elif ($a | test("lock\\.sh")) then "Lock screen"
+    elif ($a | test("screenshot\\.sh")) then "Screenshot " + (if ($a | test("--full")) then "whole screen" else "an area" end) + (if ($a | test("--edit")) then " and edit" else "" end)
+    elif ($a | test("brightness lower")) then "Brightness down"
+    elif ($a | test("brightness raise")) then "Brightness up"
+    elif ($a | test("output-volume lower")) then "Volume down"
+    elif ($a | test("output-volume raise")) then "Volume up"
+    elif ($a | test("output-volume mute")) then "Mute sound"
+    elif ($a | test("input-volume mute")) then "Mute microphone"
+    elif ($a | test("caps-lock")) then "Caps Lock popup"
+    elif ($a | test("playerctl play-pause")) then "Play / pause music"
+    elif ($a | test("reload\\.sh")) then "Reload the desktop"
+    elif ($a | test("wofi|rofi")) then "App launcher"
+    elif ($a | test("killactive")) then "Close window"
+    else "Open " + ($a | split(" ")[0] | split("/")[-1]) end
+  elif .dispatcher == "killactive" then "Close window"
+  elif .dispatcher == "togglefloating" then "Float / tile window"
+  elif .dispatcher == "fullscreen" then "Fullscreen"
+  elif .dispatcher == "movefocus" then "Focus window " + (.arg | dir)
+  elif .dispatcher == "movewindow" then (if .type == "bindm" then "Drag to move window" else "Move window " + (.arg | dir) end)
+  elif .dispatcher == "resizewindow" then "Drag to resize window"
+  elif .dispatcher == "resizeactive" then "Make window " + (if (.arg | test("^-\\d")) then "narrower" elif (.arg | test("^\\d+ 0")) then "wider" elif (.arg | test("-\\d+$")) then "shorter" else "taller" end)
+  elif .dispatcher == "workspace" then "Go to workspace " + .arg
+  elif .dispatcher == "movetoworkspace" then "Move window to workspace " + .arg
+  else .dispatcher + (if .arg != "" then " " + .arg else "" end) end;
+'
+
+keys_state() { jq -c '.shortcuts // {add: [], off: []} | {add: (.add // []), off: (.off // [])}' "$JSON"; }
+
+keys_list_json() {
+    jq -nc --argjson b "$(keys_builtin_json)" --argjson s "$(keys_state)" "$KEYS_JQ_DEFS"'
+        ($s.add | map(. + {id: (.mods + "+" + (.key | ascii_upcase)), keyLabel: (.key | keylabel),
+                           label: (.label // bindlabel), custom: true})) as $adds |
+        [ $b[] | . as $x |
+          if ($s.off | index($x.id)) then
+              ([$adds[] | select(.from == $x.id)] | first) as $m |
+              if $m then $x + {mods: $m.mods, key: $m.key, keyLabel: $m.keyLabel, id: $m.id, changed: true, from: $x.id}
+              else $x + {off: true} end
+          else $x end ]
+        + [ $adds[] | select(.from == null) ]'
+}
+
+valid_mods() { local m; for m in $1; do [[ "$m" =~ ^(SUPER|SHIFT|CTRL|ALT)$ ]] || return 1; done; }
+valid_key()  { [[ "$1" =~ ^([A-Za-z0-9_]{1,24}|mouse:27[2-4])$ ]]; }
+norm_mods()  { jq -rn --arg m "$1" "$KEYS_JQ_DEFS"'$m | normmods'; }
+
+keys_write_conf() {
+    mkdir -p "$(dirname "$KEYS_CONF")"
+    # unbind with the exact key name the built-in file uses
+    keys_state | jq -r --argjson b "$(keys_builtin_json)" '
+        "# Made by Sakura settings (Keyboard & Input). Change it there, not here.",
+        (.off[] as $id | ([$b[] | select(.id == $id)] | first) as $x
+            | if $x then "unbind = \($x.mods), \($x.key)"
+              else ($id | split("+") | "unbind = \(.[:-1] | join("+")), \(.[-1])") end),
+        (.add[] | "\(.type // "bind") = \(.mods), \(.key), \(.dispatcher)" + (if (.arg // "") != "" then ", " + (.arg | gsub("#"; "##")) else "," end))
+    ' > "$KEYS_CONF.tmp" && mv "$KEYS_CONF.tmp" "$KEYS_CONF"
+}
+
+hypr_reload() { command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl reload >/dev/null 2>&1; true; }
+
+# turn off whatever currently uses combo $1 (a built-in gets "off", a custom one is removed)
+keys_free_combo() {
+    local id="$1" taken
+    taken=$(keys_list_json | jq -c --arg id "$id" '[.[] | select(.id == $id and (.off | not))] | first // empty')
+    [ -n "$taken" ] || return 0
+    echo "replaced: $(jq -r '.label' <<<"$taken")"
+    if [ "$(jq -r '.custom // false' <<<"$taken")" = true ]; then
+        json_edit --arg id "$id" '.shortcuts.add |= map(select((.mods + "+" + (.key | ascii_upcase)) != $id))'
+    elif [ "$(jq -r '.changed // false' <<<"$taken")" = true ]; then
+        json_edit --arg f "$(jq -r '.from' <<<"$taken")" '.shortcuts.add |= map(select(.from != $f))'
+    else
+        json_edit --arg id "$id" '.shortcuts.off = (((.shortcuts.off // []) + [$id]) | unique)'
+    fi
+}
+
+cmd_keys() {
+    need_dir
+    local sub="${1:-list}"; shift || true
+    case "$sub" in
+        list) keys_list_json ;;
+        add)
+            [ $# -ge 3 ] || die 'usage: sakura keys add "<mods>" <key> <command>'
+            local mods key cmd id
+            mods=$(norm_mods "$1"); key="$2"; shift 2; cmd="$*"
+            valid_mods "$mods" || die "modifiers: SUPER, SHIFT, CTRL, ALT"
+            valid_key "$key" || die "that key name isn't valid"
+            [ -n "$cmd" ] && [ ${#cmd} -le 300 ] && [[ "$cmd" != *$'\n'* ]] || die "give a command (one line)"
+            id="$mods+${key^^}"
+            keys_free_combo "$id"
+            json_edit --arg m "$mods" --arg k "$key" --arg c "$cmd" \
+                '.shortcuts.add = ((.shortcuts.add // []) + [{type: "bind", mods: $m, key: $k, dispatcher: "exec", arg: $c}])'
+            keys_write_conf; hypr_reload; echo "added $id"
+            ;;
+        set)  # change the keys of a shortcut
+            [ $# -eq 3 ] || die 'usage: sakura keys set <id> "<mods>" <key>'
+            local cur mods key id
+            cur=$(keys_list_json | jq -c --arg id "$1" '[.[] | select(.id == $id or .from == $id)] | first // empty')
+            [ -n "$cur" ] || die "no shortcut '$1'"
+            mods=$(norm_mods "$2"); key="$3"
+            valid_mods "$mods" || die "modifiers: SUPER, SHIFT, CTRL, ALT"
+            valid_key "$key" || die "that key name isn't valid"
+            id="$mods+${key^^}"
+            [ "$id" = "$(jq -r .id <<<"$cur")" ] && { echo "unchanged"; return 0; }
+            keys_free_combo "$id"
+            if [ "$(jq -r '.custom // false' <<<"$cur")" = true ]; then
+                json_edit --arg old "$(jq -r .id <<<"$cur")" --arg m "$mods" --arg k "$key" \
+                    '.shortcuts.add |= map(if (.mods + "+" + (.key | ascii_upcase)) == $old then .mods = $m | .key = $k else . end)'
+            else
+                local from; from=$(jq -r '.from // .id' <<<"$cur")
+                json_edit --arg f "$from" --arg m "$mods" --arg k "$key" --argjson c "$cur" '
+                    .shortcuts.off = (((.shortcuts.off // []) + [$f]) | unique)
+                    | .shortcuts.add = ([(.shortcuts.add // [])[] | select(.from != $f)]
+                        + [{type: $c.type, mods: $m, key: $k, dispatcher: $c.dispatcher, arg: $c.arg, label: $c.label, from: $f}])'
+            fi
+            keys_write_conf; hypr_reload; echo "now $id"
+            ;;
+        off|on|remove|reset-one)
+            [ $# -eq 1 ] || die "usage: sakura keys $sub <id>"
+            local cur; cur=$(keys_list_json | jq -c --arg id "$1" '[.[] | select(.id == $id or .from == $id)] | first // empty')
+            [ -n "$cur" ] || die "no shortcut '$1'"
+            if [ "$(jq -r '.custom // false' <<<"$cur")" = true ]; then
+                [ "$sub" = on ] && { echo "already on"; return 0; }
+                json_edit --arg id "$(jq -r .id <<<"$cur")" '.shortcuts.add |= map(select((.mods + "+" + (.key | ascii_upcase)) != $id))'
+            else
+                local from; from=$(jq -r '.from // .id' <<<"$cur")
+                case "$sub" in
+                    off) json_edit --arg f "$from" '.shortcuts.off = (((.shortcuts.off // []) + [$f]) | unique) | .shortcuts.add = [(.shortcuts.add // [])[] | select(.from != $f)]' ;;
+                    *)   json_edit --arg f "$from" '.shortcuts.off = [(.shortcuts.off // [])[] | select(. != $f)] | .shortcuts.add = [(.shortcuts.add // [])[] | select(.from != $f)]' ;;
+                esac
+            fi
+            keys_write_conf; hypr_reload; echo "done"
+            ;;
+        reset) json_edit 'del(.shortcuts)'; keys_write_conf; hypr_reload; echo "all shortcuts back to default" ;;
+        apply) keys_write_conf ;;
+        *) die 'keys: list | add "<mods>" <key> <command> | set <id> "<mods>" <key> | off|on|remove <id> | reset' ;;
+    esac
+}
+
+# ---- input: keyboard layouts, typing, mouse & touchpad ----------------------
+INPUT_CONF="$HOME/.config/hypr/sakura-input.conf"
+XKB_RULES="@XKB_RULES@"
+INPUT_DEFAULTS='{"layouts":"us","switch":"alt_shift","repeat_rate":25,"repeat_delay":600,"sensitivity":0,"accel":true,"natural_scroll":false,"tap_to_click":true,"dwt":true,"scroll_factor":100,"mouse_natural":false}'
+
+input_live() {  # what Hyprland is using right now (for settings you haven't changed)
+    command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || { echo '{}'; return; }
+    opt() { hyprctl getoption "$1" -j 2>/dev/null || echo '{}'; }
+    jq -nc --argjson lay "$(opt input:kb_layout)" --argjson opt "$(opt input:kb_options)" \
+        --argjson rr "$(opt input:repeat_rate)" --argjson rd "$(opt input:repeat_delay)" \
+        --argjson sen "$(opt input:sensitivity)" --argjson acc "$(opt input:accel_profile)" \
+        --argjson ns "$(opt input:touchpad:natural_scroll)" --argjson tap "$(opt input:touchpad:tap-to-click)" \
+        --argjson dwt "$(opt input:touchpad:disable_while_typing)" --argjson sf "$(opt input:touchpad:scroll_factor)" \
+        --argjson mn "$(opt input:natural_scroll)" '
+        def s: .str // empty; def i: .int // empty; def f: .float // empty;
+        {} + (if ($lay | s) then {layouts: ($lay.str | gsub(" "; ""))} else {} end)
+           + (if ($opt | has("str")) then {switch: ($opt.str |
+                if test("alt_shift_toggle") then "alt_shift" elif test("ctrl_shift_toggle") then "ctrl_shift"
+                elif test("caps_toggle") then "caps" elif test("win_space_toggle") then "super_space" else "none" end)} else {} end)
+           + (if ($rr | i) then {repeat_rate: $rr.int} else {} end)
+           + (if ($rd | i) then {repeat_delay: $rd.int} else {} end)
+           + (if ($sen | has("float")) then {sensitivity: (($sen.float * 100) | round)} else {} end)
+           + (if ($acc | has("str")) then {accel: ($acc.str != "flat")} else {} end)
+           + (if ($ns | has("int")) then {natural_scroll: ($ns.int == 1)} else {} end)
+           + (if ($tap | has("int")) then {tap_to_click: ($tap.int == 1)} else {} end)
+           + (if ($dwt | has("int")) then {dwt: ($dwt.int == 1)} else {} end)
+           + (if ($sf | has("float")) then {scroll_factor: (($sf.float * 100) | round)} else {} end)
+           + (if ($mn | has("int")) then {mouse_natural: ($mn.int == 1)} else {} end)' 2>/dev/null || echo '{}'
+}
+
+input_value() {
+    case "$1" in
+        layouts)
+            set -- "$1" "$(tr 'A-Z' 'a-z' <<<"${2// /}")"
+            local l n=0; IFS=',' read -ra l <<<"$2"
+            for x in "${l[@]}"; do [[ "$x" =~ ^[a-z]{2,8}$ ]] || die "layouts are short codes like us, de, ru"; n=$((n+1)); done
+            [ $n -ge 1 ] && [ $n -le 4 ] || die "pick 1 to 4 layouts"
+            jq -nc --arg v "$2" '$v' ;;
+        switch) [[ "$2" =~ ^(alt_shift|ctrl_shift|caps|super_space|none)$ ]] || die "switch: alt_shift, ctrl_shift, caps, super_space or none"; echo "\"$2\"" ;;
+        repeat_rate)   int_in "$2" 10 80 || die "repeat_rate: 10-80"; echo "$2" ;;
+        repeat_delay)  int_in "$2" 150 1000 || die "repeat_delay: 150-1000"; echo "$2" ;;
+        sensitivity)   [[ "$2" =~ ^-?[0-9]+$ ]] && [ "$2" -ge -100 ] && [ "$2" -le 100 ] || die "sensitivity: -100 to 100"; echo "$2" ;;
+        scroll_factor) int_in "$2" 20 300 || die "scroll_factor: 20-300"; echo "$2" ;;
+        accel|natural_scroll|tap_to_click|dwt|mouse_natural)
+            case "$2" in true|on|1) echo true ;; false|off|0) echo false ;; *) die "$1: true or false" ;; esac ;;
+        *) die "unknown input setting '$1'" ;;
+    esac
+}
+
+INPUT_JQ='def grp: {alt_shift:"grp:alt_shift_toggle",ctrl_shift:"grp:ctrl_shift_toggle",caps:"grp:caps_toggle",super_space:"grp:win_space_toggle",none:""}[.];
+          def b: if . then "true" else "false" end;'
+
+input_write_conf() {
+    mkdir -p "$(dirname "$INPUT_CONF")"
+    jq -r "$INPUT_JQ"'(.input // {}) as $i |
+        "# Made by Sakura settings (Keyboard & Input). Change it there, not here.",
+        (if ($i | length) > 0 then
+            "input {",
+            (if $i | has("layouts") then "    kb_layout = \($i.layouts)" else empty end),
+            (if $i | has("switch") then "    kb_options = \($i.switch | grp)" else empty end),
+            (if $i | has("repeat_rate") then "    repeat_rate = \($i.repeat_rate)" else empty end),
+            (if $i | has("repeat_delay") then "    repeat_delay = \($i.repeat_delay)" else empty end),
+            (if $i | has("sensitivity") then "    sensitivity = \($i.sensitivity / 100)" else empty end),
+            (if $i | has("accel") then "    accel_profile = \(if $i.accel then "adaptive" else "flat" end)" else empty end),
+            (if $i | has("mouse_natural") then "    natural_scroll = \($i.mouse_natural | b)" else empty end),
+            (if ($i | has("natural_scroll") or has("tap_to_click") or has("dwt") or has("scroll_factor")) then
+                "    touchpad {",
+                (if $i | has("natural_scroll") then "        natural_scroll = \($i.natural_scroll | b)" else empty end),
+                (if $i | has("tap_to_click") then "        tap-to-click = \($i.tap_to_click | b)" else empty end),
+                (if $i | has("dwt") then "        disable_while_typing = \($i.dwt | b)" else empty end),
+                (if $i | has("scroll_factor") then "        scroll_factor = \($i.scroll_factor / 100)" else empty end),
+                "    }" else empty end),
+            "}" else empty end)' "$JSON" > "$INPUT_CONF.tmp" && mv "$INPUT_CONF.tmp" "$INPUT_CONF"
+}
+
+input_apply_live() {
+    command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || return 0
+    local batch
+    batch=$(jq -r "$INPUT_JQ"'(.input // {}) as $i | [
+        (if $i | has("layouts") then "keyword input:kb_layout \($i.layouts)" else empty end),
+        (if $i | has("switch") then "keyword input:kb_options \($i.switch | grp)" else empty end),
+        (if $i | has("repeat_rate") then "keyword input:repeat_rate \($i.repeat_rate)" else empty end),
+        (if $i | has("repeat_delay") then "keyword input:repeat_delay \($i.repeat_delay)" else empty end),
+        (if $i | has("sensitivity") then "keyword input:sensitivity \($i.sensitivity / 100)" else empty end),
+        (if $i | has("accel") then "keyword input:accel_profile \(if $i.accel then "adaptive" else "flat" end)" else empty end),
+        (if $i | has("mouse_natural") then "keyword input:natural_scroll \($i.mouse_natural | b)" else empty end),
+        (if $i | has("natural_scroll") then "keyword input:touchpad:natural_scroll \($i.natural_scroll | b)" else empty end),
+        (if $i | has("tap_to_click") then "keyword input:touchpad:tap-to-click \($i.tap_to_click | b)" else empty end),
+        (if $i | has("dwt") then "keyword input:touchpad:disable_while_typing \($i.dwt | b)" else empty end),
+        (if $i | has("scroll_factor") then "keyword input:touchpad:scroll_factor \($i.scroll_factor / 100)" else empty end)
+      ] | join(" ; ")' "$JSON")
+    [ -n "$batch" ] && hyprctl --batch "$batch" >/dev/null 2>&1
+    true
+}
+
+input_layouts() {
+    local f="$XKB_RULES"
+    [ -f "$f" ] || f=/run/current-system/sw/share/X11/xkb/rules/base.lst
+    if [ -f "$f" ]; then
+        awk '/^! layout/ {on=1; next} /^!/ {on=0} on && NF {c=$1; $1=""; sub(/^ +/, ""); printf "%s\t%s\n", c, $0}' "$f" \
+          | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t") | {code: .[0], name: .[1]}] | sort_by(.name)'
+    else
+        echo '[{"code":"us","name":"English (US)"},{"code":"gb","name":"English (UK)"},{"code":"de","name":"German"},{"code":"fr","name":"French"},{"code":"es","name":"Spanish"},{"code":"ru","name":"Russian"},{"code":"ua","name":"Ukrainian"},{"code":"it","name":"Italian"},{"code":"pt","name":"Portuguese"},{"code":"jp","name":"Japanese"}]'
+    fi
+}
+
+cmd_input() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) jq -c --argjson d "$INPUT_DEFAULTS" --argjson live "$(input_live)" '$d + $live + (.input // {})' "$JSON" ;;
+        set)
+            [ $# -eq 2 ] || die "usage: sakura input set <setting> <value>"
+            local v; v=$(input_value "$1" "$2") || exit 1
+            json_edit --arg k "$1" --argjson v "$v" '.input[$k] = $v'
+            input_write_conf; input_apply_live; echo "applied"
+            ;;
+        layouts) input_layouts ;;
+        apply) input_write_conf; input_apply_live ;;
+        reset) json_edit 'del(.input)'; input_write_conf; hypr_reload; echo "back to defaults" ;;
+        *) die "input: get | set <setting> <value> | layouts | apply | reset" ;;
+    esac
+}
+
+# ---- startup: apps that open when you log in --------------------------------
+STARTUP_CONF="$HOME/.config/hypr/sakura-startup.conf"
+
+startup_write_conf() {
+    mkdir -p "$(dirname "$STARTUP_CONF")"
+    jq -r '"# Made by Sakura settings (Keyboard & Input → Launch at login). Change it there, not here.",
+           ((.startup // [])[] | "exec-once = " + (.cmd | gsub("#"; "##")))' "$JSON" > "$STARTUP_CONF.tmp" \
+      && mv "$STARTUP_CONF.tmp" "$STARTUP_CONF"
+}
+
+startup_apps() {  # installed apps with a menu entry
+    local d f
+    {
+        IFS=: read -ra dirs <<<"${XDG_DATA_DIRS:-/run/current-system/sw/share}:$HOME/.local/share"
+        for d in "${dirs[@]}"; do
+            [ -d "$d/applications" ] || continue
+            for f in "$d"/applications/*.desktop; do
+                [ -f "$f" ] || continue
+                awk -F= -v file="$(basename "$f" .desktop)" '
+                    /^\[/ { sec = $0; next }
+                    sec != "[Desktop Entry]" { next }
+                    $1 == "Name" && name == "" { name = substr($0, 6) }
+                    $1 == "Exec" && exec == "" { exec = substr($0, 6) }
+                    $1 == "Icon" && icon == "" { icon = substr($0, 6) }
+                    $1 == "NoDisplay" && $2 == "true" { hide = 1 }
+                    $1 == "Type" && $2 != "Application" { hide = 1 }
+                    END { if (!hide && name != "" && exec != "") printf "%s\t%s\t%s\t%s\n", file, name, exec, icon }' "$f"
+            done
+        done
+    } | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t")
+        | {id: .[0], name: .[1], cmd: (.[2] | gsub(" ?%[a-zA-Z]"; "") | gsub("^\\s+|\\s+$"; "")), icon: .[3]}]
+        | unique_by(.name) | sort_by(.name | ascii_downcase)'
+}
+
+cmd_startup() {
+    need_dir
+    local sub="${1:-list}"; shift || true
+    case "$sub" in
+        list) jq -c '.startup // []' "$JSON" ;;
+        apps) startup_apps ;;
+        add)
+            [ $# -ge 1 ] || die "usage: sakura startup add <command> [name]"
+            local cmd="$1" name="${2:-}"
+            [ -n "$cmd" ] && [ ${#cmd} -le 300 ] && [[ "$cmd" != *$'\n'* ]] || die "give a command (one line)"
+            [ -n "$name" ] || name=$(basename "${cmd%% *}")
+            json_edit --arg c "$cmd" --arg n "$name" \
+                'if ((.startup // []) | map(.cmd) | index($c)) then . else .startup = ((.startup // []) + [{name: $n, cmd: $c}]) end'
+            startup_write_conf
+            echo "$name will open when you log in"
+            ;;
+        remove)
+            [ $# -eq 1 ] && int_in "$1" 0 99 || die "usage: sakura startup remove <number>"
+            json_edit --argjson i "$1" '.startup = ((.startup // []) | del(.[$i]))'
+            startup_write_conf; echo "removed"
+            ;;
+        apply) startup_write_conf ;;
+        *) die "startup: list | apps | add <command> [name] | remove <number>" ;;
+    esac
+}
+
+# ---- display: resolution, scale, brightness, night light ---------------------
+# Screen modes apply instantly and undo themselves after 15 seconds unless you
+# press "Keep" (so a mode your screen can't show never leaves you stuck).
+# Kept layouts go to ~/.config/hypr/settings.json → monitors (same as the
+# Super+P screen arranger), which writes monitors.conf.
+DISP_PENDING="$RUN_DIR/display-pending.json"
+DISP_REVERT_SECS=15
+
+hypr_ok() { command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
+
+display_monitors() {
+    hypr_ok || { echo '[]'; return; }
+    hyprctl monitors -j 2>/dev/null | jq -c '[.[] | {
+        name, description: (.description // ""), make: (.make // ""), model: (.model // ""),
+        width, height, refresh: (.refreshRate * 100 | round / 100), scale, x, y, transform,
+        mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",
+        modes: ([.availableModes[]? | capture("(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9.]+)")
+                 | {w: (.w | tonumber), h: (.h | tonumber), r: (.r | tonumber * 100 | round / 100)}]
+                | unique_by("\(.w)x\(.h)@\(.r)") | sort_by(-(.w * .h), -.r)
+                | map(. + {mode: "\(.w)x\(.h)@\(.r)"}))
+    }]' 2>/dev/null || echo '[]'
+}
+
+monitor_line() {  # json monitor -> "name,WxH@R,XxY,scale[,transform,N]"
+    jq -r '"\(.name),\(.width)x\(.height)@\(.refresh),\(.x)x\(.y),\(.scale)" + (if (.transform // 0) != 0 then ",transform,\(.transform)" else "" end)' <<<"$1"
+}
+
+display_save_layout() {  # current monitors -> settings.json .monitors (the watcher writes monitors.conf)
+    local mons; mons=$(display_monitors)
+    [ "$mons" != "[]" ] || return 0
+    mkdir -p "$(dirname "$HYPR_SETTINGS")"; [ -f "$HYPR_SETTINGS" ] || echo '{}' > "$HYPR_SETTINGS"
+    local tmp; tmp=$(mktemp "$HYPR_SETTINGS.XXXXXX")
+    jq --argjson m "$mons" '.monitors = [$m[] | {name, resW: .width, resH: .height, rate: .refresh, x, y, scale, transform}]' \
+        "$HYPR_SETTINGS" > "$tmp" && mv "$tmp" "$HYPR_SETTINGS" || rm -f "$tmp"
+}
+
+night_running() { pgrep -x hyprsunset >/dev/null 2>&1; }
+night_start() { pkill -x hyprsunset 2>/dev/null; sleep 0.2; hypr_ok && hyprctl dispatch exec "hyprsunset -t $1" >/dev/null 2>&1; true; }
+
+cmd_display() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get)
+            local bright=-1 pend=null
+            command -v brightnessctl >/dev/null && bright=$(brightnessctl -m 2>/dev/null | head -1 | cut -d, -f4 | tr -d '%')
+            [[ "$bright" =~ ^[0-9]+$ ]] || bright=-1
+            if [ -f "$DISP_PENDING" ]; then
+                pend=$(jq -c --argjson now "$(date +%s)" '{name, left: ([(.until - $now), 0] | max)}' "$DISP_PENDING" 2>/dev/null || echo null)
+            fi
+            jq -nc --argjson m "$(display_monitors)" --argjson b "$bright" --argjson p "$pend" \
+                --argjson n "$(jq -c '.display.night // {on: false, temp: 4500}' "$JSON")" \
+                --argjson run "$(night_running && echo true || echo false)" \
+                --argjson has "$(command -v hyprsunset >/dev/null && echo true || echo false)" \
+                '{monitors: $m, brightness: $b, pending: $p, night: ($n + {running: $run, available: $has})}'
+            ;;
+        set)  # <monitor> <WxH@R|same> <scale|same>
+            [ $# -eq 3 ] || die "usage: sakura display set <monitor> <WxH@R> <scale>"
+            hypr_ok || die "Hyprland isn't running"
+            local mons cur mode scale json_tmp
+            mons=$(display_monitors)
+            cur=$(jq -c --arg n "$1" '.[] | select(.name == $n)' <<<"$mons")
+            [ -n "$cur" ] || die "no screen called '$1'"
+            mode="$2"; scale="$3"
+            [ "$mode" = same ] && mode=$(jq -r .mode <<<"$cur")
+            [ "$scale" = same ] && scale=$(jq -r .scale <<<"$cur")
+            jq -e --arg m "$mode" '.modes | map(.mode) | index($m) != null' <<<"$cur" >/dev/null || die "that screen can't do $mode"
+            [[ "$scale" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v s="$scale" 'BEGIN{exit !(s>=0.5 && s<=3)}' || die "scale: 0.5 to 3"
+            # remember how it was, so it can undo itself
+            if [ ! -f "$DISP_PENDING" ]; then
+                jq -nc --arg n "$1" --argjson prev "$mons" --argjson u "$(( $(date +%s) + DISP_REVERT_SECS ))" \
+                    '{name: $n, prev: $prev, until: $u}' > "$DISP_PENDING"
+            else
+                json_tmp=$(jq -c --argjson u "$(( $(date +%s) + DISP_REVERT_SECS ))" '.until = $u' "$DISP_PENDING") && echo "$json_tmp" > "$DISP_PENDING"
+            fi
+            hyprctl keyword monitor "$1,$mode,$(jq -r '"\(.x)x\(.y)"' <<<"$cur"),$scale" >/dev/null
+            # undo timer runs on its own, even if settings is closed
+            ( sleep $((DISP_REVERT_SECS + 1)); "$0" display revert --if-expired ) >/dev/null 2>&1 &
+            disown 2>/dev/null
+            echo "applied, keep it within ${DISP_REVERT_SECS}s"
+            ;;
+        keep)
+            [ -f "$DISP_PENDING" ] || { echo "nothing to keep"; return 0; }
+            rm -f "$DISP_PENDING"; display_save_layout; echo "kept"
+            ;;
+        revert)
+            [ -f "$DISP_PENDING" ] || return 0
+            if [ "${1:-}" = --if-expired ] && [ "$(jq -r .until "$DISP_PENDING")" -gt "$(date +%s)" ]; then return 0; fi
+            local m
+            jq -c '.prev[]' "$DISP_PENDING" | while read -r m; do hyprctl keyword monitor "$(monitor_line "$m")" >/dev/null 2>&1; done
+            rm -f "$DISP_PENDING"
+            notify "Display" "Went back to your previous screen settings"
+            echo "reverted"
+            ;;
+        brightness)
+            [ $# -eq 1 ] && int_in "$1" 1 100 || die "usage: sakura display brightness <1-100>"
+            brightnessctl -q set "$1%" || die "couldn't change brightness"
+            ;;
+        night)
+            local a="${1:-}"
+            case "$a" in
+                on|off) json_edit --argjson v "$([ "$a" = on ] && echo true || echo false)" '.display.night.on = $v | .display.night.temp //= 4500' ;;
+                temp) int_in "${2:-}" 2500 6000 || die "temp: 2500-6000"; json_edit --argjson t "$2" '.display.night.temp = $t | .display.night.on //= false' ;;
+                *) die "usage: sakura display night on|off|temp <2500-6000>" ;;
+            esac
+            cmd_display apply
+            ;;
+        apply)  # at login, and after night light changes
+            if [ "$(jq -r '.display.night.on // false' "$JSON")" = true ]; then
+                command -v hyprsunset >/dev/null && night_start "$(jq -r '.display.night.temp // 4500' "$JSON")"
+            else
+                pkill -x hyprsunset 2>/dev/null; true
+            fi
+            ;;
+        *) die "display: get | set <monitor> <mode> <scale> | keep | revert | brightness <n> | night on|off|temp <k>" ;;
+    esac
+}
+
+# ---- power: profile, battery limit, idle timers, lid ------------------------
+IDLE_CONF="$HOME/.config/hypr/hypridle.conf"
+POWER_DEFAULTS='{"idle":{"lock":5,"screen":0,"sleep":15},"lid":"suspend","chargeLimit":100}'
+
+charge_file() { ls /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -1; }
+
+idle_write_conf() {
+    jq -r --argjson d "$POWER_DEFAULTS" '($d.idle + (.power.idle // {})) as $i |
+        "# Made by Sakura settings (Display & Power). Change it there, not here.",
+        "general {",
+        "    lock_cmd = quickshell -p ~/.config/hypr/scripts/quickshell/Lock.qml",
+        "    before_sleep_cmd = loginctl lock-session",
+        "    after_sleep_cmd = hyprctl dispatch dpms on",
+        "}",
+        (if $i.lock > 0 then "listener {\n    timeout = \($i.lock * 60)\n    on-timeout = loginctl lock-session\n}" else empty end),
+        (if $i.screen > 0 then "listener {\n    timeout = \($i.screen * 60)\n    on-timeout = hyprctl dispatch dpms off\n    on-resume = hyprctl dispatch dpms on\n}" else empty end),
+        (if $i.sleep > 0 then "listener {\n    timeout = \($i.sleep * 60)\n    on-timeout = systemctl suspend\n}" else empty end)
+    ' "$JSON" > "$IDLE_CONF.tmp" && { rm -f "$IDLE_CONF"; mv "$IDLE_CONF.tmp" "$IDLE_CONF"; }
+}
+
+idle_restart() {
+    pkill -x hypridle 2>/dev/null; sleep 0.3
+    hypr_ok && hyprctl dispatch exec hypridle >/dev/null 2>&1; true
+}
+
+cmd_power() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get)
+            local prof="" profs='[]' cf cur_lim=null bat=null
+            if command -v powerprofilesctl >/dev/null; then
+                prof=$(powerprofilesctl get 2>/dev/null)
+                profs=$(powerprofilesctl list 2>/dev/null | sed -n 's/^[ *]*\([a-z-]*\):$/\1/p' | jq -R . | jq -sc .)
+            fi
+            cf=$(charge_file); [ -n "$cf" ] && cur_lim=$(cat "$cf" 2>/dev/null || echo null)
+            local b; b=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
+            [ -n "$b" ] && bat=$(jq -nc --arg p "$(cat "$b/capacity" 2>/dev/null)" --arg s "$(cat "$b/status" 2>/dev/null)" '{percent: ($p | tonumber? // 0), status: $s}')
+            jq -c --argjson d "$POWER_DEFAULTS" --arg prof "$prof" --argjson profs "$profs" \
+                --argjson lim "${cur_lim:-null}" --argjson bat "$bat" --argjson canLimit "$([ -n "$cf" ] && echo true || echo false)" \
+                --arg appliedLid "$(jq -r '.power.lid // "suspend"' "$APPLIED" 2>/dev/null || echo suspend)" '
+                ($d * (.power // {})) + {profile: $prof, profiles: $profs, chargeNow: $lim, battery: $bat,
+                                          canLimit: $canLimit, appliedLid: $appliedLid}' "$JSON"
+            ;;
+        profile)
+            [[ "${1:-}" =~ ^(power-saver|balanced|performance)$ ]] || die "profile: power-saver, balanced or performance"
+            powerprofilesctl set "$1" || die "couldn't switch (is power-profiles-daemon running?)"
+            echo "power mode: $1"
+            ;;
+        charge-limit)
+            int_in "${1:-}" 50 100 || die "charge limit: 50-100"
+            [ -n "$(charge_file)" ] || die "this laptop doesn't let you limit charging"
+            netroot charge-limit "$1" || exit $?
+            json_edit --argjson v "$1" '.power.chargeLimit = $v'
+            ;;
+        idle)
+            [[ "${1:-}" =~ ^(lock|screen|sleep)$ ]] && int_in "${2:-}" 0 240 || die "usage: sakura power idle lock|screen|sleep <minutes, 0 = never>"
+            json_edit --arg k "$1" --argjson v "$2" '.power.idle[$k] = $v'
+            idle_write_conf; idle_restart; echo "saved"
+            ;;
+        lid)
+            [[ "${1:-}" =~ ^(suspend|lock|ignore)$ ]] || die "lid: suspend, lock or ignore"
+            json_edit --arg v "$1" '.power.lid = $v'
+            echo "lid: $1 (Apply to use it)"
+            ;;
+        apply) idle_write_conf ;;
+        *) die "power: get | profile <mode> | charge-limit <50-100> | idle lock|screen|sleep <min> | lid <action>" ;;
+    esac
 }
 
 # ---- network & privacy ------------------------------------------------------
@@ -1027,10 +1588,22 @@ sakura — Sakura control
   sakura net tor|tailscale on|off
   sakura net mac preserve|stable|random   Wi-Fi MAC address privacy (needs Apply)
 
+  sakura keys list                every keyboard shortcut (JSON)
+  sakura keys add "<mods>" <key> <command>    e.g. sakura keys add "SUPER" B firefox
+  sakura keys set <id> "<mods>" <key>         change a shortcut's keys
+  sakura keys off|on|remove <id>  turn a shortcut off/on, delete one you added
+  sakura keys reset               all shortcuts back to default
+  sakura input get|set|layouts|reset   layouts, typing, mouse & touchpad
+  sakura startup list|apps|add|remove  apps that open when you log in
+
+  sakura display get|set|keep|revert   screens (changes undo themselves unless kept)
+  sakura display brightness <n> | night on|off|temp <k>
+  sakura power get|profile|charge-limit|idle|lid
+
   sakura sysinfo | specs          hardware + software info (JSON | text)
   sakura profile get|set|avatar   your profile (stored privately, never in git)
-  sakura open [page]              open settings (home, profile, appearance, bar, apps,
-                                  markets, network, keys, system)
+  sakura open [page]              open settings (home, profile, appearance, bar, keyboard,
+                                  display, apps, markets, network, keys, system)
   sakura version
 H
 }
@@ -1061,6 +1634,11 @@ case "${1:-help}" in
     secrets)        shift; cmd_secrets "$@" ;;
     vpn-scan)       shift; cmd_vpn_scan "$@" ;;
     net)            shift; cmd_net "$@" ;;
+    keys)           shift; cmd_keys "$@" ;;
+    input)          shift; cmd_input "$@" ;;
+    startup)        shift; cmd_startup "$@" ;;
+    display)        shift; cmd_display "$@" ;;
+    power)          shift; cmd_power "$@" ;;
     can-sudo)       can_sudo && echo yes || echo no ;;
     path)           need_dir; echo "$DIR" ;;
     help|-h|--help) cmd_help ;;

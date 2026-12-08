@@ -11,6 +11,7 @@
 # ║    sakura-net dns <auto|cloudflare|quad9|mullvad|adblock|nextdns>║
 # ║    sakura-net svc <tor|tailscale> <on|off>                       ║
 # ║    sakura-net nextdns-id <id>   save your NextDNS ID (secret)    ║
+# ║    sakura-net charge-limit <50-100>   stop charging at N%        ║
 # ║    sakura-net boot        apply what sakura.json says at startup ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
@@ -113,6 +114,18 @@ svc_set() {  # <tor|tailscale> <on|off>
     esac
 }
 
+# ---- battery ------------------------------------------------------------------
+charge_limit() {
+    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 50 ] && [ "$1" -le 100 ] || die "charge limit: 50-100"
+    local f ok=false
+    for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
+        [ -w "$f" ] || continue
+        echo "$1" > "$f" && ok=true
+    done
+    $ok || die "this laptop doesn't support a charge limit"
+    echo "charging stops at $1%"
+}
+
 # ---- startup ------------------------------------------------------------------
 settings_file() {
     local f; f=$(readlink -f /etc/nixos/sakura.json 2>/dev/null)
@@ -129,6 +142,9 @@ boot() {
 
     [ "$(jq -r '.tor // true' <<<"$net")" = false ] && { ( svc_set tor off ) || true; }
     [ "$(jq -r '.tailscale // true' <<<"$net")" = false ] && { ( svc_set tailscale off ) || true; }
+
+    local lim; lim=$(jq -r '.power.chargeLimit // empty' "$f" 2>/dev/null)
+    [ -n "$lim" ] && { ( charge_limit "$lim" ) || true; }
 
     prof=$(jq -r '.vpn.profile // ""' <<<"$net")
     ks=$(jq -r 'if .vpn.killswitch == true then "on" else "off" end' <<<"$net")
@@ -148,6 +164,7 @@ case "${1:-}" in
         install -d -m 750 -o root -g wheel "$SECRETS"
         printf '%s\n' "$2" > "$SECRETS/nextdns-id"; chmod 600 "$SECRETS/nextdns-id"
         echo "saved NextDNS ID" ;;
+    charge-limit) [ $# -eq 2 ] || die "usage: charge-limit <50-100>"; charge_limit "$2" ;;
     boot)     boot ;;
     *)        die "usage: vpn-up <profile> <on|off> | vpn-down | dns <mode> | svc <name> <on|off> | boot" ;;
 esac

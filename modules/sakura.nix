@@ -42,10 +42,14 @@ let
 
   # The `sakura` command the settings app talks to
   sakuraCli = pkgs.writeShellScriptBin "sakura" (
-    builtins.replaceStrings [ "@SAKURA_NET@" ] [ sakuraNetBin ] (builtins.readFile ./sakura-cli.sh)
+    builtins.replaceStrings [ "@SAKURA_NET@" "@XKB_RULES@" ]
+      [ sakuraNetBin "${pkgs.xkeyboard_config}/share/X11/xkb/rules/base.lst" ]
+      (builtins.readFile ./sakura-cli.sh)
   );
 
   macModes = [ "preserve" "stable" "random" ];
+  lidModes = [ "suspend" "lock" "ignore" ];
+  lid = get [ "power" "lid" ] "suspend";
   mac = get [ "network" "mac" ] "preserve";
 in
 {
@@ -56,7 +60,15 @@ in
     pkgs.pciutils         # lspci: graphics card name on the Home page
     pkgs.wl-clipboard     # wl-copy: "Copy specs" button
     pkgs.wireguard-tools  # wg: VPN status
+    pkgs.hyprsunset       # night light (Display & Power)
+    pkgs.brightnessctl    # brightness slider
   ];
+
+  # ── Display & Power ────────────────────────────────────────────────
+  # What closing the laptop lid does (the only power setting that needs Apply).
+  services.logind.settings.Login.HandleLidSwitch =
+    if builtins.elem lid lidModes then lid
+    else lib.warn "sakura: power.lid must be one of ${toString lidModes}" "suspend";
 
   # A copy of the settings this system was built from, so the settings app
   # can tell you when you have changes that still need a rebuild.
