@@ -1303,15 +1303,16 @@ Item {
                                 radius: window.s(14)
                                 color: window.alpha(window.pink, 0.16)
                                 border.width: 1; border.color: window.alpha(window.pink, 0.35)
-                                Text {
+                                Image {
                                     anchors.centerIn: parent
-                                    text: window.iFlower
-                                    font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(24)
-                                    color: window.pink
+                                    width: parent.width * 1.12; height: parent.height * 1.12
+                                    source: "assets/sakura-logo.svg"
+                                    sourceSize.width: width * 2; sourceSize.height: height * 2
+                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                                     SequentialAnimation on rotation {
                                         loops: Animation.Infinite
-                                        NumberAnimation { to: 8; duration: 2600; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: -8; duration: 2600; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 3; duration: 3200; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: -3; duration: 3200; easing.type: Easing.InOutSine }
                                     }
                                 }
                             }
@@ -1532,13 +1533,18 @@ Item {
                                         GradientStop { position: 1.0; color: window.alpha(window.surface0, 0.3) }
                                     }
 
-                                    Text {
-                                        anchors.right: parent.right; anchors.rightMargin: -window.s(30)
+                                    Image {
+                                        anchors.right: parent.right; anchors.rightMargin: -window.s(40)
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: window.iFlower
-                                        font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(250)
-                                        color: window.pink; opacity: 0.06
-                                        RotationAnimation on rotation { from: 0; to: 360; duration: 120000; loops: Animation.Infinite }
+                                        width: window.s(420); height: window.s(220)
+                                        source: "assets/sakura-logo.svg"
+                                        sourceSize.width: width; sourceSize.height: height
+                                        fillMode: Image.PreserveAspectFit; opacity: 0.08
+                                        SequentialAnimation on rotation {
+                                            loops: Animation.Infinite
+                                            NumberAnimation { to: 2; duration: 5000; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: -2; duration: 5000; easing.type: Easing.InOutSine }
+                                        }
                                     }
 
                                     RowLayout {
@@ -1563,15 +1569,16 @@ Item {
                                                 radius: width / 2
                                                 color: window.alpha(window.pink, 0.16)
                                                 border.width: 2; border.color: window.alpha(window.pink, 0.55)
-                                                Text {
+                                                Image {
                                                     anchors.centerIn: parent
-                                                    text: window.iFlower
-                                                    font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(60)
-                                                    color: window.pink
+                                                    width: parent.width * 1.45; height: parent.height * 1.45
+                                                    source: "assets/sakura-logo.svg"
+                                                    sourceSize.width: width * 2; sourceSize.height: height * 2
+                                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                                                     SequentialAnimation on rotation {
                                                         loops: Animation.Infinite
-                                                        NumberAnimation { to: 10; duration: 3000; easing.type: Easing.InOutSine }
-                                                        NumberAnimation { to: -10; duration: 3000; easing.type: Easing.InOutSine }
+                                                        NumberAnimation { to: 4; duration: 3400; easing.type: Easing.InOutSine }
+                                                        NumberAnimation { to: -4; duration: 3400; easing.type: Easing.InOutSine }
                                                     }
                                                 }
                                             }

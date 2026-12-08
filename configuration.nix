@@ -30,22 +30,17 @@ in
   boot.kernelPackages = pkgs.linuxPackages_latest;
   hardware.cpu.amd.updateMicrocode = true;
 
-  # Boot animation (theme files live in ./config/programs/plymouth/simple)
+  # Sakura boot screen: the blossom animation (files in ./config/programs/plymouth/sakura)
   boot.plymouth = {
     enable = true;
-    theme = "simple";
+    theme = "sakura";
     themePackages = [
-      (pkgs.stdenv.mkDerivation {
-        pname = "plymouth-theme-simple";
-        version = "1.0";
-        src = ./config/programs/plymouth/simple; # relative path = no --impure needed
-        installPhase = ''
-          mkdir -p $out/share/plymouth/themes/simple
-          cp -r * $out/share/plymouth/themes/simple/
-          substituteInPlace $out/share/plymouth/themes/simple/simple.plymouth \
-            --replace "@out@" "$out"
-        '';
-      })
+      (pkgs.runCommand "plymouth-theme-sakura" { } ''
+        mkdir -p $out/share/plymouth/themes/sakura
+        cp ${./config/programs/plymouth/sakura}/* $out/share/plymouth/themes/sakura/
+        chmod -R u+w $out/share/plymouth/themes/sakura
+        substituteInPlace $out/share/plymouth/themes/sakura/sakura.plymouth --replace-fail "@out@" "$out"
+      '')
     ];
   };
 

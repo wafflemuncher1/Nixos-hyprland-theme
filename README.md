@@ -1,12 +1,14 @@
-# 🌸 Sakura
+<p align="center"><img src="config/sessions/hyprland/scripts/quickshell/sakura/assets/sakura-wordmark.png" alt="Sakura" width="420"></p>
 
 A NixOS + Hyprland desktop you control from one settings app. No editing Nix files by hand.
 
+- **Boot:** a blossoming-branch boot animation, and the system calls itself Sakura.
 - **Apps:** search 120,000+ packages, click Add, click Apply.
 - **Home:** your hardware, live CPU/RAM/temp, battery health, one-click "copy specs".
 - **Keys & VPN:** import a Proton/Mullvad/any WireGuard file. Keys are stored root-only and never pushed to git.
 - **System:** apply with a live log, update everything, roll back if anything breaks, back up to GitHub.
 - **Bar:** VPN toggle, live crypto ticker, markets popup, 12-hour clock.
+- **Look, keyboard, display, network:** colors, gaps, shortcuts, layouts, screens, night light, power, private DNS, VPN kill switch, Tor.
 
 Everything goes through one command, `sakura`, which the settings app uses too:
 

@@ -1,0 +1,115 @@
+# ╔══════════════════════════════════════════════════════════════════╗
+# ║  Sakura boot screen                                              ║
+# ║  Plays the blossom animation (frame-0 … frame-110, 25 fps) once, ║
+# ║  then holds the finished logo until the desktop is ready.        ║
+# ║  On shutdown/reboot it shows the finished logo right away.       ║
+# ╚══════════════════════════════════════════════════════════════════╝
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+FRAMES = 111;
+for (i = 0; i < FRAMES; i++) {
+    frame[i] = Image("frame-" + i + ".png");
+}
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+# about a third of the screen wide, never blown up past 125%
+target = sw * 0.34;
+if (target > frame[0].GetWidth() * 1.25) {
+    target = frame[0].GetWidth() * 1.25;
+}
+scale = target / frame[0].GetWidth();
+fw = Math.Int(frame[0].GetWidth() * scale);
+fh = Math.Int(frame[0].GetHeight() * scale);
+
+logo = Sprite();
+logo.SetX(Window.GetX() + Math.Int((sw - fw) / 2));
+logo.SetY(Window.GetY() + Math.Int((sh - fh) / 2 - sh * 0.04));
+logo.SetZ(10);
+
+# frames are scaled the first time they're needed, so boot isn't slowed down
+scaledUpTo = -1;
+fun prepare(n) {
+    while (scaledUpTo < n) {
+        scaledUpTo++;
+        scaled[scaledUpTo] = frame[scaledUpTo].Scale(fw, fh);
+    }
+}
+
+shown = -1;
+fun show(n) {
+    if (n != shown) {
+        prepare(n);
+        logo.SetImage(scaled[n]);
+        shown = n;
+    }
+}
+
+mode = Plymouth.GetMode();
+first = 0;
+if (mode == "shutdown" || mode == "reboot") {
+    first = FRAMES - 1;
+}
+
+# the refresh function runs about 50 times a second; the frames are 25 fps
+tick = 0;
+fun refresh() {
+    n = first + Math.Int(tick / 2);
+    if (n > FRAMES - 1) {
+        n = FRAMES - 1;
+    }
+    show(n);
+    tick++;
+}
+Plymouth.SetRefreshFunction(refresh);
+
+# ── messages (e.g. "Starting version …") ────────────────────────────
+msgSprite = Sprite();
+msgSprite.SetZ(20);
+fun message(text) {
+    msgImage = Image.Text(text, 0.72, 0.62, 0.68, 1, "Sans 11");
+    msgSprite.SetImage(msgImage);
+    msgSprite.SetX(Window.GetX() + Math.Int((sw - msgImage.GetWidth()) / 2));
+    msgSprite.SetY(Window.GetY() + Math.Int(sh * 0.92));
+}
+Plymouth.SetMessageFunction(message);
+
+# ── password prompt (only used if the disk is encrypted) ────────────
+promptSprite = Sprite();
+promptSprite.SetZ(30);
+dotsSprite = Sprite();
+dotsSprite.SetZ(30);
+
+fun password(prompt, bullets) {
+    if (prompt == "") {
+        prompt = "Password";
+    }
+    promptImage = Image.Text(prompt, 0.97, 0.90, 0.93, 1, "Sans 13");
+    promptSprite.SetImage(promptImage);
+    promptSprite.SetX(Window.GetX() + Math.Int((sw - promptImage.GetWidth()) / 2));
+    promptSprite.SetY(Window.GetY() + Math.Int((sh + fh) / 2 + sh * 0.02));
+    promptSprite.SetOpacity(1);
+
+    dots = "";
+    for (k = 0; k < bullets; k++) {
+        dots = dots + "● ";
+    }
+    if (dots == "") {
+        dots = " ";
+    }
+    dotsImage = Image.Text(dots, 0.96, 0.64, 0.78, 1, "Sans 14");
+    dotsSprite.SetImage(dotsImage);
+    dotsSprite.SetX(Window.GetX() + Math.Int((sw - dotsImage.GetWidth()) / 2));
+    dotsSprite.SetY(Window.GetY() + Math.Int((sh + fh) / 2 + sh * 0.02 + promptImage.GetHeight() + 10));
+    dotsSprite.SetOpacity(1);
+}
+Plymouth.SetDisplayPasswordFunction(password);
+
+fun normal() {
+    promptSprite.SetOpacity(0);
+    dotsSprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(normal);

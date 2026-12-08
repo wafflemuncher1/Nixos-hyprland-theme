@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=Sakura
+Description=Sakura boot screen: a cherry branch blossoms, then the name appears.
+ModuleName=script
+
+[script]
+# @out@ is replaced with the real path when NixOS builds the theme
+ImageDir=@out@/share/plymouth/themes/sakura
+ScriptFile=@out@/share/plymouth/themes/sakura/sakura.script

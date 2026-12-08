@@ -70,6 +70,10 @@ in
     if builtins.elem lid lidModes then lid
     else lib.warn "sakura: power.lid must be one of ${toString lidModes}" "suspend";
 
+  # The system calls itself Sakura (boot menu, os-release, fetch tools).
+  # Under the hood it's still NixOS, so `nixos-rebuild` and friends work as usual.
+  system.nixos.distroName = "Sakura";
+
   # A copy of the settings this system was built from, so the settings app
   # can tell you when you have changes that still need a rebuild.
   environment.etc."sakura/applied.json".text = builtins.readFile ../sakura.json;
