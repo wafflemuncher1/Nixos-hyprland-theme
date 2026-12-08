@@ -857,7 +857,18 @@ cmd_dock() {
             jq -c --arg i "$1" 'del(.[$i])' <<<"$cur" > "$tmp" && mv "$tmp" "$USAGE_FILE" || rm -f "$tmp"
             echo "removed from the dock"
             ;;
-        *) die "dock: usage | used <app id> | forget <app id>|all" ;;
+        pin|unpin)
+            [ $# -eq 1 ] && [[ "$1" =~ ^[A-Za-z0-9._+@-]{1,120}$ ]] || die "usage: sakura dock $sub <app id>"
+            mkdir -p "$(dirname "$HYPR_SETTINGS")"
+            [ -f "$HYPR_SETTINGS" ] || echo '{}' > "$HYPR_SETTINGS"
+            local tmp; tmp=$(mktemp "$HYPR_SETTINGS.XXXXXX")
+            if jq --arg i "$1" --arg op "$sub" \
+                '.dock.pinned = ((.dock.pinned // ["google-chrome"]) | map(select(. != $i)) + (if $op == "pin" then [$i] else [] end))' \
+                "$HYPR_SETTINGS" > "$tmp" && jq -e . "$tmp" >/dev/null; then
+                mv "$tmp" "$HYPR_SETTINGS"; [ "$sub" = pin ] && echo "pinned" || echo "unpinned"
+            else rm -f "$tmp"; die "couldn't save it"; fi
+            ;;
+        *) die "dock: usage | used <app id> | forget <app id>|all | pin|unpin <app id>" ;;
     esac
 }
 
@@ -1589,7 +1600,7 @@ cmd_theme() {
 }
 
 # ---- desktop settings the bar + popups read live (~/.config/hypr/settings.json)
-UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6}}'
+UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6,"pinned":["google-chrome"]}}'
 
 cmd_ui() {
     local sub="${1:-get}"; shift || true
@@ -1712,6 +1723,7 @@ sakura — Sakura control
   sakura look get|set|reset       gaps, borders, rounding, blur, animations
   sakura theme mode|accent|style  colors from wallpaper or a color you pick
   sakura ui get|set               bar look/position, dock, clock, workspaces, UI scale
+  sakura dock pin|unpin <id>      keep an app on the dock (google-chrome is pinned by default)
   sakura dock usage|forget <id>   the apps the dock shows (most used first)
 
   sakura rebuild [switch|boot|test|dry]   apply changes safely

@@ -2,7 +2,7 @@
 // Sakura dock: your most-used apps plus whatever is open.
 //   click        → open it, or jump to its window (click again to cycle windows)
 //   middle click → open another window
-//   right click  → new window / close / remove from dock
+//   right click  → new window / close / pin / unpin / remove from dock
 //   More         → Sakura Search
 // Settings live in ~/.config/hypr/settings.json → "dock" (Sakura → Bar & Dock)
 // and are picked up live. In "hover" mode it hides until the mouse touches the
@@ -103,7 +103,8 @@ Variants {
             property var clients: []       // from `hyprctl clients -j`
             property var items: []         // what the dock shows
 
-            readonly property var fallbackIds: ["firefox", "kitty", "org.gnome.Nautilus", "thunar", "nemo", "code", "spotify", "discord", "vesktop", "obsidian", "steam"]
+            property var pinned: ["google-chrome"]   // always shown first (right-click → Pin / Unpin)
+            readonly property var fallbackIds: ["google-chrome", "firefox", "kitty", "org.gnome.Nautilus", "thunar", "nemo", "code", "spotify", "discord", "vesktop", "obsidian", "steam"]
 
             function appForClass(cls) {
                 let c = String(cls || "").toLowerCase();
@@ -134,9 +135,16 @@ Variants {
                 }
                 for (let k in groups) groups[k].wins.sort((x, y) => x.focusHistoryID - y.focusHistoryID);
 
-                // most used first, topped up with common apps you have
-                let ids = Object.keys(usage).filter(id => byId[id] && usage[id] > 0)
-                                 .sort((x, y) => usage[y] - usage[x]).slice(0, count);
+                // pinned first, then most used, topped up with common apps you have
+                let ids = [];
+                for (let p of pinned) {
+                    let a = byId[p] || appForClass(p);
+                    if (a && ids.indexOf(a.id) < 0) ids.push(a.id);
+                }
+                for (let id of Object.keys(usage).filter(id => byId[id] && usage[id] > 0).sort((x, y) => usage[y] - usage[x])) {
+                    if (ids.length >= Math.max(count, pinned.length)) break;
+                    if (ids.indexOf(id) < 0) ids.push(id);
+                }
                 for (let f of fallbackIds) {
                     if (ids.length >= count) break;
                     if (byId[f] && ids.indexOf(f) < 0) ids.push(f);
@@ -198,6 +206,7 @@ Variants {
                             dock.indicators = d.indicators !== false;
                             let n = Number(d.count);
                             dock.count = (n >= 3 && n <= 12) ? n : 6;
+                            dock.pinned = Array.isArray(d.pinned) ? d.pinned.filter(x => typeof x === "string") : ["google-chrome"];
                             dock.barBottom = b.position === "bottom";
                             dock.mainHex = typeof b.mainColor === "string" ? b.mainColor : "";
                             dock.accentHex = typeof b.accentColor === "string" ? b.accentColor : "";
@@ -461,7 +470,9 @@ Variants {
                         model: !menu.it ? [] : [
                             { k: "new", t: "New window", show: !!menu.it.app.cmd },
                             { k: "close", t: menu.it.wins.length > 1 ? "Close " + menu.it.wins.length + " windows" : "Close window", show: menu.it.wins.length > 0 },
-                            { k: "forget", t: "Remove from dock", show: !String(menu.it.app.id).startsWith("class:") && (dock.usage[menu.it.app.id] || 0) > 0 }
+                            { k: "pin", t: "Pin to dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinned.indexOf(menu.it.app.id) < 0 },
+                            { k: "unpin", t: "Unpin", show: dock.pinned.indexOf(menu.it.app.id) >= 0 },
+                            { k: "forget", t: "Remove from dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinned.indexOf(menu.it.app.id) < 0 && (dock.usage[menu.it.app.id] || 0) > 0 }
                         ].filter(o => o.show)
                         delegate: Rectangle {
                             id: mrow
@@ -482,6 +493,11 @@ Variants {
                                     dock.menuOpen = false;
                                     if (mrow.modelData.k === "new") dock.launch(it.app);
                                     else if (mrow.modelData.k === "close") dock.closeAll(it);
+                                    else if (mrow.modelData.k === "pin" || mrow.modelData.k === "unpin") {
+                                        Quickshell.execDetached(["sakura", "dock", mrow.modelData.k, it.app.id]);
+                                        dock.pinned = mrow.modelData.k === "pin" ? dock.pinned.concat([it.app.id]) : dock.pinned.filter(x => x !== it.app.id);
+                                        dock.rebuild();
+                                    }
                                     else if (mrow.modelData.k === "forget") {
                                         Quickshell.execDetached(["sakura", "dock", "forget", it.app.id]);
                                         let u = Object.assign({}, dock.usage); delete u[it.app.id]; dock.usage = u; dock.rebuild();
