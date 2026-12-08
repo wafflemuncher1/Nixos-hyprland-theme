@@ -189,10 +189,21 @@ write_state() {  # state message [mode]
 rebuild_running() { ! ( flock -n 9 ) 9>"$LOCK" 2>/dev/null; }
 
 # Same as the `update` alias: build as you, only activate as root.
+# Returns 0 on success, 100 when the new system IS active but some background
+# services failed to start (nixos-rebuild calls that a failure, but your
+# changes did apply), anything else when nothing changed.
 rebuild_core() {  # mode host
-    local args=("$1" --flake "$DIR#$2")
+    local args=("$1" --flake "$DIR#$2") before rc
     [ "$1" != "dry-build" ] && args+=(--sudo)
-    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1
+    before=$(readlink -f /run/current-system)
+    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1; rc=$?
+    if [ $rc -ne 0 ] && [ "$1" != "dry-build" ] && [ "$(readlink -f /run/current-system)" != "$before" ]; then
+        return 100
+    fi
+    return $rc
+}
+failed_units() {  # "libvirtd, foo" from the last log
+    grep -o 'the following units failed: .*' "$REBUILD_LOG" | tail -n1 | sed 's/the following units failed: //; s/\.service//g'
 }
 
 # Update every flake input (pinned ones like your Hyprland stay put), then
@@ -225,6 +236,13 @@ cmd_update() {
         git -C "$DIR" add -A 2>/dev/null
         echo "==> nixos-rebuild switch" >> "$REBUILD_LOG"
         rebuild_core switch "$h"; rc=$?
+    fi
+    if [ $rc -eq 100 ]; then
+        local bad; bad=$(failed_units)
+        echo "==> updated ✓  (but these didn't start: ${bad:-some services})" >> "$REBUILD_LOG"
+        write_state success "Updated, but ${bad:-a service} didn't start" "update"
+        notify "Update finished" "Heads up: ${bad:-a background service} didn't start."
+        return 0
     fi
     if [ $rc -eq 0 ]; then
         echo "==> done ✓" >> "$REBUILD_LOG"
@@ -265,6 +283,13 @@ cmd_rebuild() {
     local rc
     rebuild_core "$mode" "$h"; rc=$?
 
+    if [ $rc -eq 100 ]; then
+        local bad; bad=$(failed_units)
+        echo "==> applied ✓  (but these didn't start: ${bad:-some services})" >> "$REBUILD_LOG"
+        write_state success "Applied, but ${bad:-a service} didn't start" "$mode"
+        notify "Changes applied" "Heads up: ${bad:-a background service} didn't start."
+        return 0
+    fi
     if [ $rc -eq 0 ]; then
         echo "==> done ✓" >> "$REBUILD_LOG"
         if [ "$mode" = "dry-build" ]; then

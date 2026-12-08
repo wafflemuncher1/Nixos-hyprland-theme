@@ -282,6 +282,24 @@ in
   ];
 
   virtualisation.libvirtd.enable = true;
+  # libvirt locks its secrets key to the TPM chip. When the TPM refuses (it
+  # can lock itself after errors), libvirtd can't start and every rebuild
+  # reports "failed". Lock the key to this computer's own key file instead,
+  # and replace the old TPM-locked one once.
+  systemd.services.virt-secret-init-encryption.serviceConfig.ExecStart = lib.mkForce [
+    ""
+    "${pkgs.bash}/bin/sh -c 'umask 0077 && ${pkgs.coreutils}/bin/dd if=/dev/random status=none bs=32 count=1 | ${pkgs.systemd}/bin/systemd-creds encrypt --with-key=host --name=secrets-encryption-key - /var/lib/libvirt/secrets/secrets-encryption-key'"
+  ];
+  systemd.services.libvirtd = {
+    wants = [ "virt-secret-init-encryption.service" ];
+    after = [ "virt-secret-init-encryption.service" ];
+  };
+  system.activationScripts.sakuraLibvirtKey = ''
+    d=/var/lib/libvirt/secrets
+    if [ ! -e "$d/.sakura-host-key" ]; then
+      mkdir -p "$d" && rm -f "$d/secrets-encryption-key" && touch "$d/.sakura-host-key"
+    fi
+  '';
   programs.virt-manager.enable = true;
 
   services.flatpak.enable = true;
