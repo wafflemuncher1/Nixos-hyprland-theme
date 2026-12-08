@@ -1,12 +1,13 @@
 # ╔══════════════════════════════════════════════════════════════════╗
 # ║  Sakura — settings bridge                                        ║
 # ║                                                                  ║
-# ║  Reads ../sakura.json (written by the settings app / `sakura` CLI)║
-# ║  and turns it into real NixOS config. Nobody has to edit Nix to  ║
-# ║  add an app — the settings app edits the JSON, this does the rest.║
+# ║  Reads ../sakura.json (written by the settings app / `sakura`    ║
+# ║  command) and turns it into real NixOS config. Nobody has to     ║
+# ║  edit Nix to add an app: the settings app edits the JSON, this   ║
+# ║  does the rest.                                                  ║
 # ║                                                                  ║
-# ║  Secrets NEVER go in sakura.json. They live in /etc/sakura/secrets║
-# ║  (root-only, outside git) and are read at runtime.               ║
+# ║  Secrets NEVER go in sakura.json. They live in                   ║
+# ║  /etc/sakura/secrets (root-only, outside git).                   ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
 { config, pkgs, lib, ... }:
@@ -35,9 +36,13 @@ in
     pkgs.jq
   ];
 
-  # Root-only secrets folder (VPN configs, API keys, DNS profile IDs…)
+  # A copy of the settings this system was built from, so the settings app
+  # can tell you when you have changes that still need a rebuild.
+  environment.etc."sakura/applied.json".text = builtins.readFile ../sakura.json;
+
+  # Secrets folder: you (wheel) can see WHICH keys exist, but every file
+  # inside is root-only, so nobody can read the values without sudo.
   systemd.tmpfiles.rules = [
-    "d /etc/sakura 0755 root root -"
-    "d /etc/sakura/secrets 0700 root root -"
+    "d /etc/sakura/secrets 0750 root wheel -"
   ];
 }
