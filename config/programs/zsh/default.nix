@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, user, host, ... }:
 
 {
   programs.zsh = {
@@ -16,10 +16,10 @@
     shellAliases = {
       edit = "sudo -E nvim -n";
       gitavail = "ssh-add $HOME/Documents/Важное/recovery_keys/GitHub/github_remote_keys/key";
-      update = "nixos-rebuild switch --flake /etc/nixos#waffle --sudo";
+      update = "nixos-rebuild switch --flake /etc/nixos#${host} --sudo";
       stop = "shutdown now";
       edconf = "nvim ~/nixos/configuration.nix";
-      out = "loginctl terminate-user waffle";  
+      out = "loginctl terminate-user ${user}";  
     };
     
     

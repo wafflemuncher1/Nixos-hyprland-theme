@@ -2142,7 +2142,7 @@ Item {
                                         Text { text: "Tagline"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
                                         Field { id: pfTagline; Layout.fillWidth: true; placeholder: "A short line about you (shows on Home)" }
                                         Text { text: "GitHub username"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
-                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "e.g. wafflemuncher1" }
+                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "your GitHub username" }
                                     }
 
                                     Card {

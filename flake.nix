@@ -1,5 +1,5 @@
 {
-  description = "Waffle's VivoBook NixOS Configuration";
+  description = "Sakura: a NixOS + Hyprland desktop";
 
   inputs = {
     # Main package source (rolling)
@@ -29,10 +29,17 @@
     };
   };
 
-  outputs = { self, nixpkgs, home-manager, ... }@inputs: {
-    nixosConfigurations.waffle = nixpkgs.lib.nixosSystem {
+  outputs = { self, nixpkgs, home-manager, ... }@inputs:
+  let
+    # Who and what this computer is: set in sakura.json ("user", "host"),
+    # so nothing personal is hardcoded anywhere else.
+    sakura = builtins.fromJSON (builtins.readFile ./sakura.json);
+    user = sakura.user or "sakura";
+    host = sakura.host or "sakura";
+  in {
+    nixosConfigurations.${host} = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
-      specialArgs = { inherit inputs; };
+      specialArgs = { inherit inputs user host; };
       modules = [
         ./configuration.nix
 
@@ -40,13 +47,14 @@
         {
           home-manager.useGlobalPkgs = true;
           home-manager.useUserPackages = true;
-          home-manager.users.waffle = import ./home.nix;
+          home-manager.extraSpecialArgs = { inherit user host; };
+          home-manager.users.${user} = import ./home.nix;
         }
 
         inputs.claude-desktop.nixosModules.default
         {
           programs.claude-desktop.enable = true;
-          programs.claude-desktop.cowork.kvmUsers = [ "waffle" ];
+          programs.claude-desktop.cowork.kvmUsers = [ user ];
         }
       ];
     };

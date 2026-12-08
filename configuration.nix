@@ -1,11 +1,11 @@
 # ╔══════════════════════════════════════════════════════════════════╗
-# ║  Waffle's VivoBook — NixOS system config                         ║
+# ║  Sakura — NixOS system config                                    ║
 # ║  Lives in:  ~/nixos/configuration.nix   (/etc/nixos links here)   ║
 # ║  Rebuild:   update        (zsh alias)                             ║
 # ║  Hyprland/theme stuff is in home.nix + config/, NOT in this file. ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-{ config, pkgs, lib, inputs, ... }:
+{ config, pkgs, lib, inputs, user, host, ... }:
 
 let
   system = pkgs.stdenv.hostPlatform.system;
@@ -43,6 +43,11 @@ in
       '')
     ];
   };
+
+  # Start the graphics driver and the boot screen as early as possible, so the
+  # animation actually gets to play (without this the screen stays black until
+  # the boot is almost over, and you never see it).
+  boot.initrd.kernelModules = [ "amdgpu" ];
 
   # Quiet boot
   boot.consoleLogLevel = 0;
@@ -91,7 +96,7 @@ in
   # ──────────────────────────────────────────────────────────────────
   # NETWORKING
   # ──────────────────────────────────────────────────────────────────
-  networking.hostName = "waffle";
+  networking.hostName = host;   # from sakura.json
 
   networking.networkmanager = {
     enable = true;
@@ -213,9 +218,9 @@ in
   # ──────────────────────────────────────────────────────────────────
   # USER
   # ──────────────────────────────────────────────────────────────────
-  users.users.waffle = {
+  users.users.${user} = {        # from sakura.json
     isNormalUser = true;
-    description = "waffle";
+    description = user;
     extraGroups = [ "networkmanager" "wheel" "video" "wireshark" "adbusers" "libvirtd" ];
     shell = pkgs.zsh;
   };
@@ -226,7 +231,7 @@ in
   # Passwordless sudo (convenient, but any script you run can do anything)
   security.sudo.extraRules = [
     {
-      users = [ "waffle" ];
+      users = [ user ];
       commands = [ { command = "ALL"; options = [ "NOPASSWD" ]; } ];
     }
   ];
@@ -234,7 +239,7 @@ in
   # Lets root (sudo nixos-rebuild) read your config repo in ~/nixos
   programs.git = {
     enable = true;
-    config.safe.directory = [ "/etc/nixos" "/home/waffle/nixos" ];
+    config.safe.directory = [ "/etc/nixos" "/home/${user}/nixos" ];
   };
 
   # home-manager: rename files it would overwrite to *.backup
