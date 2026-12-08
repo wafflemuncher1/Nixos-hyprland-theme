@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Controls
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import "../"
@@ -19,6 +20,8 @@ Item {
     property var notifModel
     property real layoutWidth: width
     property real layoutHeight: height
+    property string widgetArg: ""       // page to open on (from `sakura open <page>`)
+    property string activeMode: ""      // set by Main.qml when already open
 
     Scaler { id: scaler; currentWidth: Screen.width }
     function s(val) { return scaler.s(val); }
@@ -81,11 +84,43 @@ Item {
     readonly property string iRestore: ic(0xF006F)
     readonly property string iBranch:  ic(0xF062C)
     readonly property string iNix:     ic(0xF313)
+    readonly property string iHome:    ic(0xF02DC)
+    readonly property string iUser:    ic(0xF0004)
+    readonly property string iLaptop:  ic(0xF0322)
+    readonly property string iCpu:     ic(0xF0EE0)
+    readonly property string iGpu:     ic(0xF08AE)
+    readonly property string iRam:     ic(0xF035B)
+    readonly property string iDisk:    ic(0xF02CA)
+    readonly property string iMonitor: ic(0xF0379)
+    readonly property string iBattery: ic(0xF0079)
+    readonly property string iTemp:    ic(0xF050F)
+    readonly property string iClock:   ic(0xF0150)
+    readonly property string iCopy:    ic(0xF018F)
+    readonly property string iImage:   ic(0xF02E9)
+    readonly property string iEdit:    ic(0xF03EB)
+    readonly property string iMail:    ic(0xF01EE)
+    readonly property string iUpdate:  ic(0xF06B0)
+    readonly property string iLinux:   ic(0xF033D)
 
     // -------------------------------------------------------------------------
     // STATE
     // -------------------------------------------------------------------------
-    property int tab: 0                      // 0 apps · 1 keys & vpn · 2 system
+    readonly property int pHome: 0
+    readonly property int pProfile: 1
+    readonly property int pApps: 2
+    readonly property int pKeys: 3
+    readonly property int pSystem: 4
+    readonly property var pageKeys: ["home", "profile", "apps", "keys", "system"]
+    property int tab: pHome
+    function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
+    onActiveModeChanged: goTo(activeMode)
+
+    property var sys: ({})
+    property var live: ({ cpu: 0, ramPct: 0, ramGb: 0, temp: 0 })
+    property var profile: ({})
+    property bool profileLoaded: false
+    property var avatarChoices: []
+    property int avatarRev: 0
     property var status: ({})
     property var apps: []
     property var results: []
@@ -127,13 +162,39 @@ Item {
     ]
 
     readonly property var pages: [
-        { title: "Apps",       icon: iApps,   sub: "Add or remove apps. They install the next time you apply changes.",
+        { title: "Home",       icon: iHome,   group: "",
+          sub: "Your system at a glance.",
+          keys: "home about system info hardware specs cpu gpu ram memory disk storage screen display battery kernel version uptime" },
+        { title: "Profile",    icon: iUser,   group: "YOU",
+          sub: "Your name, picture and GitHub identity. Kept private on this computer.",
+          keys: "profile me name avatar picture photo lock screen github git email username" },
+        { title: "Apps",       icon: iApps,   group: "SOFTWARE",
+          sub: "Add or remove apps. They install the next time you apply changes.",
           keys: "apps app install programs software packages add remove uninstall browser chrome firefox discord" },
-        { title: "Keys & VPN", icon: iKey,    sub: "VPN profiles and private keys. Stored root-only, never pushed to GitHub.",
+        { title: "Keys & VPN", icon: iKey,    group: "PRIVACY",
+          sub: "VPN profiles and private keys. Stored root-only, never pushed to GitHub.",
           keys: "keys key vpn proton wireguard mullvad secrets api token password nextdns privacy" },
-        { title: "System",     icon: iSystem, sub: "Apply your changes, see what happened, roll back, back up to GitHub.",
-          keys: "system rebuild apply update rollback generations github git save backup log nixos" }
+        { title: "System",     icon: iSystem, group: "SYSTEM",
+          sub: "Apply changes, update, roll back, back up to GitHub.",
+          keys: "system rebuild apply update upgrade rollback generations github git save backup log nixos" }
     ]
+
+    function gb(bytes) {
+        let g = Number(bytes || 0) / 1073741824;
+        if (g >= 1000) return (g / 1024).toFixed(1).replace(/\.0$/, "") + " TB";
+        return (g >= 100 ? g.toFixed(0) : g.toFixed(1).replace(/\.0$/, "")) + " GB";
+    }
+    function upTime(sec) {
+        sec = Number(sec || 0);
+        let d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+        return d > 0 ? (d + "d " + h + "h") : (h > 0 ? (h + "h " + m + "m") : (m + "m"));
+    }
+    function greeting() {
+        let h = new Date().getHours();
+        return h < 5 ? "Up late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+    }
+    readonly property string firstName: String(profile.name || "").split(" ")[0]
+    readonly property string avatarUrl: profile.avatar ? ("file://" + profile.avatar + "?v=" + avatarRev) : ""
 
     function toast(msg, err) {
         toastText = String(msg || "").replace(/^sakura:\s*/, "").trim();
@@ -206,7 +267,7 @@ Item {
             st.canSudo = window.canSudo;
             status = st;
         });
-        if (tab === 2 || rebuilding) refreshLog();
+        if (tab === pSystem || rebuilding) refreshLog();
     }
     function refreshLog() {
         logCmd.go(["sakura", "log", "400"], (code, out) => { if (out !== logText) logText = out; });
@@ -221,6 +282,65 @@ Item {
     function refreshGens() {
         gensCmd.go(["sakura", "generations"], (code, out) => { try { gens = JSON.parse(out); } catch (e) {} });
     }
+
+    Cmd { id: sysCmd }
+    Cmd { id: liveCmd }
+    Cmd { id: profileCmd }
+    Cmd { id: profileSaveCmd }
+    Cmd { id: avatarsCmd }
+    Cmd { id: avatarSetCmd }
+    Cmd { id: specsCmd }
+    function refreshSys() {
+        sysCmd.go(["sakura", "sysinfo"], (code, out) => { try { sys = JSON.parse(out); } catch (e) {} });
+    }
+    function refreshLive() {
+        liveCmd.go(["bash", "-c", "bash ~/.config/hypr/scripts/quickshell/watchers/sys_fetcher.sh"], (code, out) => {
+            let p = String(out).trim().split("|");
+            if (p.length >= 4) live = { cpu: parseInt(p[0]) || 0, ramPct: parseInt(p[1]) || 0, ramGb: parseFloat(p[2]) || 0, temp: parseInt(p[3]) || 0 };
+        });
+    }
+    function refreshProfile() {
+        profileCmd.go(["sakura", "profile", "get"], (code, out) => {
+            let pr; try { pr = JSON.parse(out); } catch (e) { return; }
+            profile = pr;
+            if (!profileLoaded) {
+                profileLoaded = true;
+                pfName.text = pr.name || ""; pfTagline.text = pr.tagline || ""; pfGithub.text = pr.github || "";
+                pfGitName.text = pr.gitName || ""; pfGitEmail.text = pr.gitEmail || "";
+            }
+        });
+    }
+    function refreshAvatars() {
+        avatarsCmd.go(["sakura", "profile", "avatars"], (code, out) => { try { avatarChoices = JSON.parse(out); } catch (e) {} });
+    }
+    function saveProfile() {
+        profileSaveCmd.environment = {
+            "P_NAME": pfName.text.trim(), "P_TAG": pfTagline.text.trim(), "P_GH": pfGithub.text.trim().replace(/^@/, ""),
+            "P_GN": pfGitName.text.trim(), "P_GE": pfGitEmail.text.trim()
+        };
+        profileSaveCmd.go(["bash", "-c",
+            "sakura profile set name \"$P_NAME\" && sakura profile set tagline \"$P_TAG\" && sakura profile set github \"$P_GH\"" +
+            " && { [ -z \"$P_GN\" ] || sakura profile set gitName \"$P_GN\"; } && { [ -z \"$P_GE\" ] || sakura profile set gitEmail \"$P_GE\"; }"],
+            (code, out, err) => {
+                if (code === 0) { toast("Profile saved"); profileLoaded = false; refreshProfile(); }
+                else toast(niceErr(out, err, "Couldn't save your profile"), true);
+            });
+    }
+    function setAvatar(path) {
+        path = String(path || "").trim().replace(/^file:\/\//, "").replace(/^~/, Quickshell.env("HOME"));
+        if (path === "") return;
+        avatarSetCmd.go(["sakura", "profile", "avatar", path], (code, out, err) => {
+            if (code === 0) { toast("New picture set, lock screen too"); avatarRev++; avatarPath.text = ""; refreshProfile(); }
+            else toast(niceErr(out, err, "Couldn't use that picture"), true);
+        });
+    }
+    function copySpecs() {
+        specsCmd.go(["bash", "-c", "sakura specs | wl-copy"], (code, out, err) => {
+            if (code === 0) toast("Specs copied, paste them anywhere");
+            else toast("Couldn't copy (is wl-clipboard installed?)", true);
+        });
+    }
+    function startUpdate() { startTask(["sakura", "update"], "update"); }
 
     // ---- actions ----
     function search(q) {
@@ -253,7 +373,7 @@ Item {
     }
     function startTask(args, label) {
         if (rebuilding) { toast("Already working on it"); return; }
-        tab = 2;
+        tab = pSystem;
         logText = "";
         requestedMode = args[1] || args[0];
         rebuildRequestedAt = Date.now();
@@ -314,16 +434,26 @@ Item {
         onTriggered: window.refreshStatus()
     }
     Timer {
-        interval: 6000; running: window.tab === 1; repeat: true; triggeredOnStart: true
+        interval: 6000; running: window.tab === window.pKeys; repeat: true; triggeredOnStart: true
         onTriggered: window.refreshSecrets()
     }
     Timer { id: toastTimer; interval: 4200; onTriggered: window.toastText = "" }
     Cmd { id: sudoCmd }
+    Timer { interval: 2000; running: window.tab === window.pHome; repeat: true; triggeredOnStart: true; onTriggered: window.refreshLive() }
+    Timer { interval: 60000; running: window.tab === window.pHome; repeat: true; onTriggered: window.refreshSys() }
     Component.onCompleted: {
+        if (widgetArg !== "") goTo(widgetArg);
+        activeMode = pageKeys[tab];
+        refreshSys(); refreshProfile();
         refreshApps(); refreshGens();
         sudoCmd.go(["sakura", "can-sudo"], (code, out) => { window.canSudo = out.trim() === "yes"; });
     }
-    onTabChanged: { if (tab === 2) { refreshLog(); refreshGens(); } }
+    onTabChanged: {
+        activeMode = pageKeys[tab];
+        if (tab === pSystem) { refreshLog(); refreshGens(); }
+        if (tab === pProfile) refreshAvatars();
+        if (tab === pHome) refreshSys();
+    }
 
     // -------------------------------------------------------------------------
     // INTRO
@@ -522,6 +652,130 @@ Item {
         }
     }
 
+    component Gauge: Rectangle {
+        id: gauge
+        property real value: 0          // 0..1
+        property string big: ""
+        property string label: ""
+        property string sub: ""
+        property string icon: ""
+        property color tint: window.pink
+        Layout.fillWidth: true
+        Layout.preferredHeight: window.s(96)
+        radius: window.s(16)
+        color: window.alpha(window.surface0, 0.42)
+        border.width: 1; border.color: window.alpha(gauge.tint, 0.18)
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: window.s(14)
+            spacing: window.s(14)
+            Item {
+                Layout.preferredWidth: window.s(66); Layout.preferredHeight: window.s(66)
+                Canvas {
+                    id: arc
+                    anchors.fill: parent
+                    property real v: Math.max(0, Math.min(1, gauge.value))
+                    property color c: gauge.tint
+                    onVChanged: requestPaint()
+                    onCChanged: requestPaint()
+                    onPaint: {
+                        let ctx = getContext("2d"); ctx.reset();
+                        let r = width / 2 - window.s(5), cx = width / 2, cy = height / 2;
+                        ctx.lineWidth = window.s(6); ctx.lineCap = "round";
+                        ctx.beginPath(); ctx.arc(cx, cy, r, 0.75 * Math.PI, 2.25 * Math.PI);
+                        ctx.strokeStyle = Qt.rgba(window.text.r, window.text.g, window.text.b, 0.08); ctx.stroke();
+                        if (v > 0.005) {
+                            ctx.beginPath(); ctx.arc(cx, cy, r, 0.75 * Math.PI, 0.75 * Math.PI + 1.5 * Math.PI * v);
+                            ctx.strokeStyle = c; ctx.stroke();
+                        }
+                    }
+                    Behavior on v { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                }
+                Text { anchors.centerIn: parent; text: gauge.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: gauge.tint }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: window.s(1)
+                Text { text: gauge.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; font.letterSpacing: 1; color: window.subtext0 }
+                Text { text: gauge.big; font.family: "JetBrains Mono"; font.pixelSize: window.s(22); font.weight: Font.Black; color: window.text }
+                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: gauge.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+            }
+        }
+    }
+
+    component Spec: Rectangle {
+        id: spec
+        property string label: ""
+        property string value: ""
+        property string sub: ""
+        property string icon: ""
+        property color tint: window.blue
+        Layout.fillWidth: true
+        Layout.preferredHeight: window.s(74)
+        radius: window.s(14)
+        color: window.alpha(window.surface0, 0.38)
+        border.width: 1; border.color: window.alpha(window.text, 0.05)
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(12)
+            spacing: window.s(13)
+            Rectangle {
+                Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(40)
+                radius: window.s(12)
+                color: window.alpha(spec.tint, 0.13)
+                Text { anchors.centerIn: parent; text: spec.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: spec.tint }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: window.s(1)
+                Text { text: spec.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; font.letterSpacing: 1; color: window.subtext0 }
+                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: spec.value || "…"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                Text { visible: spec.sub !== ""; Layout.fillWidth: true; elide: Text.ElideRight; text: spec.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+            }
+        }
+    }
+
+    component Avatar: Item {
+        id: av
+        property string url: ""
+        property string initial: "?"
+        property color ring: window.pink
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: window.alpha(av.ring, 0.18)
+            border.width: Math.max(2, av.width * 0.035); border.color: av.ring
+            Text {
+                anchors.centerIn: parent
+                visible: avImg.status !== Image.Ready
+                text: av.initial.toUpperCase()
+                font.family: "JetBrains Mono"; font.pixelSize: av.width * 0.42; font.weight: Font.Black
+                color: av.ring
+            }
+        }
+        Image {
+            id: avImg
+            anchors.fill: parent
+            anchors.margins: Math.max(3, av.width * 0.05)
+            source: av.url
+            cache: false
+            asynchronous: true
+            fillMode: Image.PreserveAspectCrop
+            sourceSize.width: 512; sourceSize.height: 512
+            visible: false
+        }
+        Rectangle { id: avMask; anchors.fill: avImg; radius: width / 2; visible: false; layer.enabled: true }
+        MultiEffect {
+            anchors.fill: avImg
+            source: avImg
+            visible: avImg.status === Image.Ready
+            maskEnabled: true
+            maskSource: avMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+    }
+
     component Empty: ColumnLayout {
         id: em
         property string icon: ""
@@ -637,13 +891,28 @@ Item {
                         // nav
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: window.s(4)
+                            spacing: window.s(2)
                             Repeater {
                                 model: window.pages
-                                delegate: Rectangle {
+                                delegate: ColumnLayout {
+                                  id: navWrap
+                                  required property var modelData
+                                  required property int index
+                                  Layout.fillWidth: true
+                                  spacing: window.s(4)
+                                  Text {
+                                    visible: navWrap.modelData.group !== "" && (navWrap.index === 0 || window.pages[navWrap.index - 1].group !== navWrap.modelData.group)
+                                    Layout.topMargin: window.s(8)
+                                    Layout.leftMargin: window.s(14)
+                                    text: navWrap.modelData.group
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black
+                                    font.letterSpacing: 1.2
+                                    color: window.overlay0
+                                  }
+                                  Rectangle {
                                     id: nav
-                                    required property var modelData
-                                    required property int index
+                                    readonly property var modelData: navWrap.modelData
+                                    readonly property int index: navWrap.index
                                     readonly property bool active: window.tab === index
                                     readonly property string q: navSearch.text.trim().toLowerCase()
                                     readonly property bool match: q === "" || modelData.keys.indexOf(q) !== -1 || modelData.title.toLowerCase().indexOf(q) !== -1
@@ -674,7 +943,7 @@ Item {
                                         }
                                         // unapplied changes badge
                                         Rectangle {
-                                            visible: nav.index === 2 && (window.pending || window.rebuilding)
+                                            visible: nav.index === window.pSystem && (window.pending || window.rebuilding)
                                             Layout.preferredWidth: Math.max(window.s(20), badgeT.implicitWidth + window.s(10))
                                             Layout.preferredHeight: window.s(20)
                                             radius: height / 2
@@ -689,6 +958,7 @@ Item {
                                         }
                                     }
                                     MouseArea { id: navMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.tab = nav.index }
+                                  }
                                 }
                             }
                         }
@@ -708,8 +978,8 @@ Item {
                                 Text { text: window.iClassic; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(19); color: window.overlay1 }
                                 ColumnLayout {
                                     spacing: 0
-                                    Text { text: "Classic settings"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.subtext1 }
-                                    Text { text: "wallpaper, keybinds, startup"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                    Text { text: "Old settings"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.subtext1 }
+                                    Text { text: "keybinds & wallpaper"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
                                 }
                             }
                             MouseArea {
@@ -807,12 +1077,391 @@ Item {
                         Layout.fillHeight: true
 
                         // =====================================================
+                        // HOME
+                        // =====================================================
+                        Flickable {
+                            id: homeFlick
+                            anchors.fill: parent
+                            visible: window.tab === window.pHome
+                            contentWidth: width
+                            contentHeight: homeCol.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                            ColumnLayout {
+                                id: homeCol
+                                width: homeFlick.width - window.s(4)
+                                spacing: window.s(14)
+
+                                // ---- hero ----
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(172)
+                                    radius: window.s(20)
+                                    clip: true
+                                    border.width: 1; border.color: window.alpha(window.pink, 0.25)
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: window.alpha(window.pink, 0.17) }
+                                        GradientStop { position: 0.55; color: window.alpha(window.mauve, 0.06) }
+                                        GradientStop { position: 1.0; color: window.alpha(window.surface0, 0.3) }
+                                    }
+
+                                    Text {
+                                        anchors.right: parent.right; anchors.rightMargin: -window.s(30)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: window.iFlower
+                                        font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(250)
+                                        color: window.pink; opacity: 0.06
+                                        RotationAnimation on rotation { from: 0; to: 360; duration: 120000; loops: Animation.Infinite }
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: window.s(24)
+                                        spacing: window.s(22)
+
+                                        Item {
+                                            Layout.preferredWidth: window.s(112); Layout.preferredHeight: window.s(112)
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: parent.width * 1.25; height: width; radius: width / 2
+                                                color: window.pink; opacity: 0.1
+                                                SequentialAnimation on scale {
+                                                    loops: Animation.Infinite
+                                                    NumberAnimation { to: 1.1; duration: 2200; easing.type: Easing.InOutSine }
+                                                    NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutSine }
+                                                }
+                                            }
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: width / 2
+                                                color: window.alpha(window.pink, 0.16)
+                                                border.width: 2; border.color: window.alpha(window.pink, 0.55)
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: window.iFlower
+                                                    font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(60)
+                                                    color: window.pink
+                                                    SequentialAnimation on rotation {
+                                                        loops: Animation.Infinite
+                                                        NumberAnimation { to: 10; duration: 3000; easing.type: Easing.InOutSine }
+                                                        NumberAnimation { to: -10; duration: 3000; easing.type: Easing.InOutSine }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: window.s(3)
+                                            RowLayout {
+                                                spacing: window.s(10)
+                                                Text { text: "Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(38); font.weight: Font.Black; color: window.text }
+                                                Rectangle {
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    implicitWidth: verT.implicitWidth + window.s(14); implicitHeight: window.s(22)
+                                                    radius: height / 2
+                                                    color: window.alpha(window.pink, 0.2)
+                                                    Text { id: verT; anchors.centerIn: parent; text: "v" + (window.sys.sakura || "…"); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink }
+                                                }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; elide: Text.ElideRight
+                                                text: "NixOS " + (window.sys.nixos ? window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "…")
+                                                      + "  ·  Hyprland " + (window.sys.hyprland || "…")
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
+                                            }
+                                            Item { Layout.preferredHeight: window.s(6) }
+                                            RowLayout {
+                                                spacing: window.s(9)
+                                                Avatar {
+                                                    Layout.preferredWidth: window.s(28); Layout.preferredHeight: window.s(28)
+                                                    url: window.avatarUrl
+                                                    initial: (window.firstName || window.sys.user || "?").charAt(0)
+                                                }
+                                                Text {
+                                                    text: window.greeting() + (window.firstName ? ", " + window.firstName : "")
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                                }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; elide: Text.ElideRight
+                                                text: (window.profile.tagline ? window.profile.tagline + "  ·  " : "")
+                                                      + "up " + window.upTime(window.sys.uptime)
+                                                      + (window.sys.packages ? "  ·  " + window.sys.packages + " packages" : "")
+                                                      + (window.sys.generation ? "  ·  version #" + window.sys.generation : "")
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.overlay1
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            spacing: window.s(8)
+                                            Btn { Layout.fillWidth: true; label: "Copy specs"; icon: window.iCopy; busy: specsCmd.running; onClicked: window.copySpecs() }
+                                            Btn { Layout.fillWidth: true; label: "Edit profile"; icon: window.iEdit; tint: window.mauve; onClicked: window.tab = window.pProfile }
+                                        }
+                                    }
+                                }
+
+                                // ---- live ----
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(12)
+                                    Gauge {
+                                        label: "CPU"; icon: window.iCpu; tint: window.blue
+                                        value: window.live.cpu / 100
+                                        big: window.live.cpu + "%"
+                                        sub: window.sys.threads ? (window.sys.threads + " threads") : ""
+                                    }
+                                    Gauge {
+                                        label: "MEMORY"; icon: window.iRam; tint: window.mauve
+                                        value: window.live.ramPct / 100
+                                        big: window.live.ramGb + " GB"
+                                        sub: window.sys.ramBytes ? ("of " + window.gb(window.sys.ramBytes) + " used") : ""
+                                    }
+                                    Gauge {
+                                        readonly property int t: window.live.temp
+                                        label: "TEMP"; icon: window.iTemp
+                                        tint: t >= 80 ? window.red : (t >= 60 ? window.peach : window.teal)
+                                        value: t / 100
+                                        big: t > 0 ? (t + "°C") : "…"
+                                        sub: t <= 0 ? "" : (t >= 80 ? "hot" : (t >= 60 ? "warm" : "cool"))
+                                    }
+                                    Gauge {
+                                        readonly property var d: window.sys.disk || ({ total: 0, used: 0, free: 0 })
+                                        label: "STORAGE"; icon: window.iDisk
+                                        tint: (d.total > 0 && d.used / d.total > 0.9) ? window.red : window.green
+                                        value: d.total > 0 ? d.used / d.total : 0
+                                        big: d.total > 0 ? window.gb(d.free) : "…"
+                                        sub: d.total > 0 ? ("free of " + window.gb(d.total)) : ""
+                                    }
+                                }
+
+                                // ---- hardware & software ----
+                                Text {
+                                    Layout.topMargin: window.s(4)
+                                    text: "THIS COMPUTER"
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; font.letterSpacing: 1.2
+                                    color: window.overlay1
+                                }
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: 3
+                                    columnSpacing: window.s(12)
+                                    rowSpacing: window.s(12)
+
+                                    Spec { label: "DEVICE"; icon: window.iLaptop; tint: window.pink; value: window.sys.device || "Unknown device"; sub: window.sys.host || "" }
+                                    Spec {
+                                        label: "PROCESSOR"; icon: window.iCpu; tint: window.blue
+                                        value: window.sys.cpu || ""
+                                        sub: window.sys.cores ? (window.sys.cores + " cores · " + window.sys.threads + " threads") : ""
+                                    }
+                                    Spec {
+                                        readonly property var g: window.sys.gpus || []
+                                        label: "GRAPHICS"; icon: window.iGpu; tint: window.mauve
+                                        value: g.length ? g[0] : "Unknown"
+                                        sub: g.length > 1 ? ("+ " + g.slice(1).join(", ")) : ""
+                                    }
+                                    Spec { label: "MEMORY"; icon: window.iRam; tint: window.teal; value: window.sys.ramBytes ? window.gb(window.sys.ramBytes) + " RAM" : ""; sub: "" }
+                                    Spec {
+                                        readonly property var d: window.sys.disk || ({})
+                                        label: "STORAGE"; icon: window.iDisk; tint: window.green
+                                        value: d.total ? window.gb(d.total) + " drive" : ""
+                                        sub: d.total ? (window.gb(d.free) + " free") : ""
+                                    }
+                                    Spec {
+                                        readonly property var sc: (window.sys.screens || [])
+                                        label: "DISPLAY"; icon: window.iMonitor; tint: window.blue
+                                        value: sc.length ? (sc[0].width + "×" + sc[0].height + " @ " + sc[0].refresh + "Hz") : ""
+                                        sub: sc.length ? ("scale " + sc[0].scale + (sc.length > 1 ? "  ·  +" + (sc.length - 1) + " more" : "")) : ""
+                                    }
+                                    Spec {
+                                        readonly property var b: (window.sys.batteries || [])[0]
+                                        visible: b !== undefined
+                                        label: "BATTERY"; icon: window.iBattery; tint: window.green
+                                        value: b ? (b.percent + "%  ·  " + String(b.status || "").toLowerCase()) : ""
+                                        sub: b ? ((b.health !== null ? b.health + "% health" : "")
+                                                  + (b.cycles !== null ? "  ·  " + b.cycles + " cycles" : "")
+                                                  + (b.limit !== null && b.limit < 100 ? "  ·  max " + b.limit + "%" : "")) : ""
+                                    }
+                                    Spec {
+                                        label: "SYSTEM"; icon: window.iNix; tint: window.blue
+                                        value: window.sys.nixos ? "NixOS " + window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : ""
+                                        sub: window.sys.kernel ? "kernel " + window.sys.kernel : ""
+                                    }
+                                    Spec {
+                                        label: "DESKTOP"; icon: window.iLinux; tint: window.peach
+                                        value: window.sys.hyprland ? "Hyprland " + window.sys.hyprland : "Hyprland"
+                                        sub: window.sys.shell ? (window.sys.shell + " shell") : ""
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
+                        // PROFILE
+                        // =====================================================
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: window.s(16)
+                            visible: window.tab === window.pProfile
+
+                            Flickable {
+                                id: pfLeftFlick
+                                Layout.preferredWidth: window.s(360)
+                                Layout.maximumWidth: window.s(360)
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: pfLeft.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: pfLeft
+                                    width: pfLeftFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Picture"
+                                        icon: window.iImage
+                                        subtitle: "Shows here, on Home, and on your lock screen."
+
+                                        Avatar {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            Layout.preferredWidth: window.s(128); Layout.preferredHeight: window.s(128)
+                                            url: window.avatarUrl
+                                            initial: (window.firstName || window.profile.user || "?").charAt(0)
+                                        }
+                                        Text {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: window.profile.name || "…"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(17); font.weight: Font.Black; color: window.text
+                                        }
+                                        Text {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "@" + (window.profile.user || "…") + "  ·  " + (window.profile.host || "…")
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                        }
+
+                                        Text {
+                                            Layout.topMargin: window.s(6)
+                                            visible: window.avatarChoices.length > 0
+                                            text: "PICK ONE FROM YOUR PICTURES & DOWNLOADS"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        }
+                                        GridLayout {
+                                            visible: window.avatarChoices.length > 0
+                                            Layout.fillWidth: true
+                                            columns: 5
+                                            columnSpacing: window.s(8); rowSpacing: window.s(8)
+                                            Repeater {
+                                                model: window.avatarChoices.slice(0, 15)
+                                                delegate: Rectangle {
+                                                    id: pic
+                                                    required property var modelData
+                                                    Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56)
+                                                    radius: window.s(12)
+                                                    color: window.alpha(window.surface1, 0.5)
+                                                    border.width: picMa.containsMouse ? 2 : 0
+                                                    border.color: window.pink
+                                                    clip: true
+                                                    Image {
+                                                        anchors.fill: parent; anchors.margins: parent.border.width
+                                                        source: "file://" + pic.modelData
+                                                        fillMode: Image.PreserveAspectCrop
+                                                        sourceSize.width: 128; sourceSize.height: 128
+                                                        asynchronous: true
+                                                    }
+                                                    MouseArea { id: picMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(pic.modelData) }
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            visible: window.avatarChoices.length === 0
+                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            text: "Save a picture in Pictures or Downloads and it shows up here to pick."
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            Field { id: avatarPath; Layout.fillWidth: true; icon: window.iImage; placeholder: "…or paste an image path"; onAccepted: window.setAvatar(text) }
+                                            Btn { label: "Use"; enabled: avatarPath.text.trim() !== ""; busy: avatarSetCmd.running; onClicked: window.setAvatar(avatarPath.text) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flickable {
+                                id: pfRightFlick
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: pfRight.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                ColumnLayout {
+                                    id: pfRight
+                                    width: pfRightFlick.width - window.s(4)
+                                    spacing: window.s(14)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "About you"
+                                        icon: window.iUser
+                                        tint: window.mauve
+                                        Text { text: "Display name"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                        Field { id: pfName; Layout.fillWidth: true; placeholder: "What should Sakura call you?" }
+                                        Text { text: "Tagline"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                        Field { id: pfTagline; Layout.fillWidth: true; placeholder: "A short line about you (shows on Home)" }
+                                        Text { text: "GitHub username"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "e.g. wafflemuncher1" }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Git identity"
+                                        icon: window.iBranch
+                                        tint: window.teal
+                                        subtitle: "The name and email on your commits when you Save & push. GitHub's private noreply email works here."
+                                        Field { id: pfGitName; Layout.fillWidth: true; icon: window.iUser; placeholder: "Name on your commits" }
+                                        Field { id: pfGitEmail; Layout.fillWidth: true; icon: window.iMail; placeholder: "Email on your commits" }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Item { Layout.fillWidth: true }
+                                        Btn { primary: true; label: "Save profile"; icon: window.iCheck; busy: profileSaveCmd.running; onClicked: window.saveProfile() }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Kept private"
+                                        icon: window.iLock
+                                        tint: window.blue
+                                        Text {
+                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            text: "Your profile lives in ~/.config/sakura on this computer only. It's outside your config folder, so it never ends up on GitHub.\nUsername: " + (window.profile.user || "…") + "   ·   Computer name: " + (window.profile.host || "…")
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
                         // APPS
                         // =====================================================
                         RowLayout {
                             anchors.fill: parent
                             spacing: window.s(16)
-                            visible: window.tab === 0
+                            visible: window.tab === window.pApps
 
                             // search + results
                             ColumnLayout {
@@ -1048,7 +1697,7 @@ Item {
                         RowLayout {
                             anchors.fill: parent
                             spacing: window.s(16)
-                            visible: window.tab === 1
+                            visible: window.tab === window.pKeys
 
                             // ---- VPN ----
                             Flickable {
@@ -1277,7 +1926,7 @@ Item {
                         RowLayout {
                             anchors.fill: parent
                             spacing: window.s(16)
-                            visible: window.tab === 2
+                            visible: window.tab === window.pSystem
 
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -1384,7 +2033,7 @@ Item {
                                         Text { text: "LOG"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
                                         Item { Layout.fillWidth: true }
                                         Text {
-                                            text: window.rb.mode ? (window.rb.mode === "dry-build" ? "test build" : window.rb.mode) : ""
+                                            text: window.rb.mode ? (window.rb.mode === "dry-build" ? "test build" : window.rb.mode === "switch" ? "apply" : window.rb.mode) : ""
                                             font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay0
                                         }
                                     }
@@ -1439,7 +2088,7 @@ Item {
                                     ListView {
                                         id: gensList
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(250)
+                                        Layout.preferredHeight: window.s(150)
                                         clip: true
                                         spacing: window.s(3)
                                         model: window.gens.slice(0, 15)
@@ -1471,6 +2120,24 @@ Item {
                                         confirmLabel: "Click again to roll back"
                                         enabled: !window.rebuilding && window.gens.length > 1
                                         onClicked: window.rollback()
+                                    }
+                                }
+
+                                Card {
+                                    Layout.fillWidth: true
+                                    title: "Updates"
+                                    icon: window.iUpdate
+                                    tint: window.green
+                                    subtitle: "Gets the newest NixOS and apps, then applies them. Hyprland stays pinned. If anything fails, nothing changes."
+                                    Btn {
+                                        Layout.fillWidth: true
+                                        primary: true; tint: window.green
+                                        readonly property bool updating: window.rebuilding && window.rb.mode === "update"
+                                        label: updating ? "Updating" : "Update everything"
+                                        icon: window.iUpdate
+                                        busy: updating
+                                        enabled: !window.rebuilding || updating
+                                        onClicked: window.startUpdate()
                                     }
                                 }
 

@@ -34,6 +34,8 @@ in
   environment.systemPackages = apps ++ [
     sakuraCli
     pkgs.jq
+    pkgs.pciutils       # lspci: graphics card name on the Home page
+    pkgs.wl-clipboard   # wl-copy: "Copy specs" button
   ];
 
   # A copy of the settings this system was built from, so the settings app

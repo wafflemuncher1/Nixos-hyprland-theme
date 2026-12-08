@@ -7,6 +7,9 @@
 
 set -uo pipefail
 
+SAKURA_VERSION="0.3.0"
+ME="${USER:-$(id -un)}"
+
 SECRETS_DIR="/etc/sakura/secrets"
 APPLIED="/etc/sakura/applied.json"        # copy of sakura.json from the running system
 RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/sakura"
@@ -14,6 +17,9 @@ mkdir -p "$RUN_DIR" && chmod 700 "$RUN_DIR" 2>/dev/null
 REBUILD_LOG="$RUN_DIR/rebuild.log"
 REBUILD_STATE="$RUN_DIR/rebuild.json"
 LOCK="$RUN_DIR/rebuild.lock"
+PROFILE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sakura"
+PROFILE="$PROFILE_DIR/profile.json"
+QS_MANAGER="$HOME/.config/hypr/scripts/qs_manager.sh"
 
 # settings that apply instantly and never need a rebuild
 RUNTIME_KEYS='["coins","ui","version"]'
@@ -153,6 +159,57 @@ write_state() {  # state message [mode]
 
 rebuild_running() { ! ( flock -n 9 ) 9>"$LOCK" 2>/dev/null; }
 
+# Same as the `update` alias: build as you, only activate as root.
+rebuild_core() {  # mode host
+    local args=("$1" --flake "$DIR#$2")
+    [ "$1" != "dry-build" ] && args+=(--sudo)
+    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1
+}
+
+# Update every flake input (pinned ones like your Hyprland stay put), then
+# rebuild. If the build fails, the old flake.lock is put back.
+cmd_update() {
+    need_dir
+    local h; h=$(host); [ -n "$h" ] || h=$(hostname)
+    exec 9>"$LOCK"
+    flock -n 9 || die "a rebuild is already running"
+    if ! can_sudo && [ ! -t 0 ]; then
+        write_state needs-password "Needs your password" "update"
+        die "this needs your password, run 'sakura update' in a terminal"
+    fi
+    : > "$REBUILD_LOG"
+    write_state running "Downloading updates…" "update"
+    cp "$DIR/flake.lock" "$RUN_DIR/flake.lock.bak" 2>/dev/null
+    local rc
+    {
+        echo "==> updating flake inputs (pinned inputs don't move)"
+        nixc flake update --flake "$DIR"
+    } >> "$REBUILD_LOG" 2>&1; rc=$?
+    if [ $rc -eq 0 ]; then
+        if cmp -s "$DIR/flake.lock" "$RUN_DIR/flake.lock.bak"; then
+            echo "==> already up to date, nothing to rebuild ✓" >> "$REBUILD_LOG"
+            write_state success "Already up to date" "update"
+            notify "Already up to date" "No new updates."
+            return 0
+        fi
+        write_state running "Building the update…" "update"
+        git -C "$DIR" add -A 2>/dev/null
+        echo "==> nixos-rebuild switch" >> "$REBUILD_LOG"
+        rebuild_core switch "$h"; rc=$?
+    fi
+    if [ $rc -eq 0 ]; then
+        echo "==> done ✓" >> "$REBUILD_LOG"
+        write_state success "Updated! Everything is on the newest version" "update"
+        notify "Update finished" "Your system is on the newest version."
+    else
+        [ -f "$RUN_DIR/flake.lock.bak" ] && cp "$RUN_DIR/flake.lock.bak" "$DIR/flake.lock"
+        echo "==> FAILED (exit $rc). Put flake.lock back, your system was NOT changed." >> "$REBUILD_LOG"
+        write_state failed "Update failed, nothing was changed" "update"
+        notify -u critical "Update failed" "Nothing was changed. Check the log in Sakura settings."
+    fi
+    return $rc
+}
+
 cmd_rebuild() {
     need_dir
     local mode="${1:-switch}"
@@ -176,10 +233,8 @@ cmd_rebuild() {
         echo "==> nixos-rebuild $mode"
     } >> "$REBUILD_LOG" 2>&1
 
-    # Same as the `update` alias: build as you, only activate as root.
-    local rc args=("$mode" --flake "$DIR#$h")
-    [ "$mode" != "dry-build" ] && args+=(--sudo)
-    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1; rc=$?
+    local rc
+    rebuild_core "$mode" "$h"; rc=$?
 
     if [ $rc -eq 0 ]; then
         echo "==> done ✓" >> "$REBUILD_LOG"
@@ -369,6 +424,172 @@ cmd_vpn_scan() {
     } | jq -sc 'unique_by(.path) | sort_by(.date) | reverse'
 }
 
+# ---- system info (Home page) ------------------------------------------------
+short_vendor() {
+    case "$1" in
+        *ASUS*|*Asus*) echo "ASUS" ;; *Lenovo*|*LENOVO*) echo "Lenovo" ;; *Dell*) echo "Dell" ;;
+        *HP*|*Hewlett*) echo "HP" ;; *Acer*) echo "Acer" ;; *Micro-Star*|*MSI*) echo "MSI" ;;
+        *Intel*) echo "Intel" ;; *AMD*|*"Advanced Micro"*) echo "AMD" ;; *NVIDIA*) echo "NVIDIA" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+cmd_sysinfo() {
+    local vendor product cpu cores threads ram_kb kernel nixos hypr up pkgs gen shell disk gpus screens bats
+    vendor=$(short_vendor "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)")
+    product=$(cat /sys/class/dmi/id/product_name 2>/dev/null)
+    cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo | sed 's/([^)]*)//g; s/ CPU//; s| w/ .*||; s/ with .*//; s/ [0-9]*-Core Processor//; s/  */ /g; s/ *$//')
+    threads=$(nproc 2>/dev/null || echo 0)
+    cores=$(lscpu -p=core 2>/dev/null | grep -v '^#' | sort -u | wc -l)
+    ram_kb=$(awk '/^MemTotal/ {print $2}' /proc/meminfo)
+    kernel=$(uname -r)
+    nixos=$(nixos-version 2>/dev/null)
+    hypr=$(hyprctl version -j 2>/dev/null | jq -r '.tag // .version // empty' 2>/dev/null)
+    up=$(cut -d' ' -f1 /proc/uptime | cut -d. -f1)
+    pkgs=$(nix-store -qR /run/current-system/sw 2>/dev/null | wc -l)
+    gen=$(readlink /nix/var/nix/profiles/system 2>/dev/null | sed -E 's/.*system-([0-9]+)-link/\1/')
+    shell=$(basename "${SHELL:-sh}")
+    disk=$(df -B1 --output=size,used,avail / 2>/dev/null | tail -1 | awk '{printf "{\"total\":%s,\"used\":%s,\"free\":%s}", $1, $2, $3}')
+    [ -n "$disk" ] || disk='{"total":0,"used":0,"free":0}'
+
+    gpus=$( { command -v lspci >/dev/null && lspci -mm 2>/dev/null; } \
+        | awk -F'"' '$2 ~ /VGA|3D|Display/ {print $4 "\t" $6}' \
+        | while IFS=$'\t' read -r v d; do
+            d=$(printf '%s' "$d" | sed -E 's/.*\[(.*)\].*/\1/')
+            v=$(short_vendor "$v")
+            case "$d" in "$v"*) printf '%s\n' "$d" ;; *) printf '%s %s\n' "$v" "$d" ;; esac
+          done | jq -Rc . | jq -sc .)
+    [ -n "$gpus" ] || gpus='[]'
+
+    screens=$(hyprctl monitors -j 2>/dev/null | jq -c '[.[] | {name, model: ((.make // "") + " " + (.model // "") | gsub("^ +| +$"; "")),
+              width, height, refresh: ((.refreshRate // 0) | round), scale: ((.scale // 1) * 100 | round / 100)}]' 2>/dev/null)
+    [ -n "$screens" ] || screens='[]'
+
+    bats=$(for b in "${SAKURA_POWER_DIR:-/sys/class/power_supply}"/BAT*; do
+        [ -d "$b" ] || continue
+        local full design
+        full=$(cat "$b/energy_full" 2>/dev/null || cat "$b/charge_full" 2>/dev/null || echo 0)
+        design=$(cat "$b/energy_full_design" 2>/dev/null || cat "$b/charge_full_design" 2>/dev/null || echo 0)
+        jq -nc --arg n "$(basename "$b")" --arg cap "$(cat "$b/capacity" 2>/dev/null)" --arg st "$(cat "$b/status" 2>/dev/null)" \
+               --arg cy "$(cat "$b/cycle_count" 2>/dev/null)" --arg lim "$(cat "$b/charge_control_end_threshold" 2>/dev/null)" \
+               --arg full "$full" --arg design "$design" \
+               '{name: $n, percent: ($cap|tonumber? // 0), status: $st, cycles: ($cy|tonumber? // null),
+                 limit: ($lim|tonumber? // null),
+                 health: (if ($design|tonumber? // 0) > 0 then (($full|tonumber) * 100 / ($design|tonumber) | round) else null end)}'
+    done | jq -sc .)
+    [ -n "$bats" ] || bats='[]'
+
+    jq -nc --arg ver "$SAKURA_VERSION" --arg user "$ME" --arg host "$(cat /proc/sys/kernel/hostname)" \
+        --arg vendor "$vendor" --arg product "$product" --arg cpu "$cpu" \
+        --argjson cores "${cores:-0}" --argjson threads "${threads:-0}" --argjson ram "${ram_kb:-0}" \
+        --arg kernel "$kernel" --arg nixos "$nixos" --arg hypr "$hypr" --argjson up "${up:-0}" \
+        --argjson pkgs "${pkgs:-0}" --arg gen "$gen" --arg shell "$shell" \
+        --argjson disk "$disk" --argjson gpus "$gpus" --argjson screens "$screens" --argjson bats "$bats" \
+        '{sakura: $ver, user: $user, host: $host,
+          device: (($vendor + " " + $product) | gsub("^ +| +$"; "")),
+          cpu: $cpu, cores: $cores, threads: $threads, ramBytes: ($ram * 1024),
+          gpus: $gpus, disk: $disk, screens: $screens, batteries: $bats,
+          kernel: $kernel, nixos: $nixos, hyprland: $hypr, shell: $shell,
+          uptime: $up, packages: $pkgs, generation: $gen}'
+}
+
+# plain-text specs, for pasting into a help post
+cmd_specs() {
+    cmd_sysinfo | jq -r '
+        def gb: . / 1073741824 | (. * 10 | round / 10 | tostring) + " GB";
+        "Sakura " + .sakura + " (NixOS " + (.nixos | split(" ")[0]) + ")",
+        "Device:   " + .device,
+        "CPU:      " + .cpu + " (" + (.cores|tostring) + " cores / " + (.threads|tostring) + " threads)",
+        "GPU:      " + (if (.gpus|length) > 0 then (.gpus | join(", ")) else "unknown" end),
+        "RAM:      " + (.ramBytes | gb),
+        "Disk:     " + (.disk.used | gb) + " used of " + (.disk.total | gb),
+        (.screens[] | "Display:  " + .name + " " + (.width|tostring) + "x" + (.height|tostring) + " @ " + (.refresh|tostring) + "Hz, scale " + (.scale|tostring)),
+        (.batteries[] | "Battery:  " + (.health|tostring) + "% health, " + ((.cycles // "?")|tostring) + " cycles"),
+        "Kernel:   " + .kernel,
+        "Hyprland: " + .hyprland,
+        "Packages: " + (.packages|tostring)'
+}
+
+# ---- profile (private: ~/.config/sakura, never in your git repo) -------------
+profile_read() { [ -f "$PROFILE" ] && jq -c . "$PROFILE" 2>/dev/null || echo '{}'; }
+
+profile_write() {  # jq filter + args
+    mkdir -p "$PROFILE_DIR"
+    local tmp; tmp=$(umask 077; mktemp "$PROFILE_DIR/.profile.XXXXXX")
+    if profile_read | jq "$@" > "$tmp" && jq -e . "$tmp" >/dev/null; then
+        chmod 600 "$tmp"; mv "$tmp" "$PROFILE"
+    else rm -f "$tmp"; die "couldn't save your profile"; fi
+}
+
+link_face() {  # point ~/.face and ~/.face.icon (lock screen avatar) at the Sakura avatar
+    local target="$1" f
+    for f in "$HOME/.face" "$HOME/.face.icon"; do
+        if [ -e "$f" ] && [ ! -L "$f" ] && [ ! -e "$f.before-sakura" ]; then mv "$f" "$f.before-sakura"; fi
+        ln -sfn "$target" "$f"
+    done
+}
+
+cmd_profile() {
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get)
+            local gecos
+            gecos=$(getent passwd "$ME" 2>/dev/null | cut -d: -f5 | cut -d, -f1)
+            profile_read | jq -c --arg user "$ME" --arg host "$(cat /proc/sys/kernel/hostname)" \
+                --arg gecos "$gecos" --arg gn "$(git config --global user.name 2>/dev/null)" \
+                --arg ge "$(git config --global user.email 2>/dev/null)" '
+                . + {user: $user, host: $host, gitName: $gn, gitEmail: $ge}
+                | .name = (if (.name // "") != "" then .name elif $gecos != "" then $gecos else $user end)
+                | .avatar = (if (.avatar // "") != "" and ((.avatar) | length) > 0 then .avatar else "" end)'
+            ;;
+        set)
+            [ $# -eq 2 ] || die "usage: sakura profile set <name|tagline|github|gitName|gitEmail> <value>"
+            case "$1" in
+                name|tagline|github)
+                    [ ${#2} -le 120 ] || die "that's too long"
+                    profile_write --arg k "$1" --arg v "$2" '.[$k] = $v' ;;
+                gitName)  git config --global user.name "$2" || die "couldn't set your git name" ;;
+                gitEmail) git config --global user.email "$2" || die "couldn't set your git email" ;;
+                *) die "unknown profile field '$1'" ;;
+            esac
+            echo "saved"
+            ;;
+        avatar)
+            [ $# -eq 1 ] || die "usage: sakura profile avatar <image>"
+            local src="$1" ext
+            [ -f "$src" ] || die "image not found: $src"
+            ext=$(printf '%s' "${src##*.}" | tr 'A-Z' 'a-z')
+            case "$ext" in png|jpg|jpeg|webp) ;; *) die "use a png, jpg or webp image" ;; esac
+            [ "$(stat -c %s "$src")" -lt 20971520 ] || die "that image is over 20 MB"
+            mkdir -p "$PROFILE_DIR"
+            rm -f "$PROFILE_DIR"/avatar.*
+            cp "$src" "$PROFILE_DIR/avatar.$ext" || die "couldn't copy the image"
+            chmod 644 "$PROFILE_DIR/avatar.$ext"
+            profile_write --arg a "$PROFILE_DIR/avatar.$ext" '.avatar = $a'
+            link_face "$PROFILE_DIR/avatar.$ext"
+            echo "avatar set (lock screen too)"
+            ;;
+        avatars)
+            # recent images you could use as an avatar
+            find "$HOME/Pictures" "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 -type f \
+                \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) \
+                -size -20M -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -24 | cut -f2- | jq -Rc . | jq -sc .
+            ;;
+        *) die "profile: get | set <field> <value> | avatar <image> | avatars" ;;
+    esac
+}
+
+# ---- opening the settings app ------------------------------------------------
+cmd_open() { bash "$QS_MANAGER" open sakura "${1:-home}"; }
+
+# First login: show the Home page once, like a welcome screen.
+cmd_welcome() {
+    [ -f "$PROFILE_DIR/welcomed" ] && return 0
+    mkdir -p "$PROFILE_DIR" && touch "$PROFILE_DIR/welcomed"
+    sleep 4
+    cmd_open home
+}
+
 cmd_help() {
     cat <<'H'
 sakura — Sakura control
@@ -389,6 +610,8 @@ sakura — Sakura control
   sakura rollback                 go back to the previous system
   sakura generations              list system versions (JSON)
 
+  sakura update                   update everything, rebuild (undoes itself if it fails)
+
   sakura save [message]           commit + push your config to GitHub
   sakura status                   system info + unapplied changes (JSON)
 
@@ -397,6 +620,11 @@ sakura — Sakura control
   sakura secrets import-vpn <f>   import a WireGuard .conf (Proton, Mullvad…)
   sakura secrets remove <name>
   sakura vpn-scan [folder]        find WireGuard .conf files in Downloads
+
+  sakura sysinfo | specs          hardware + software info (JSON | text)
+  sakura profile get|set|avatar   your profile (stored privately, never in git)
+  sakura open [page]              open settings (home, profile, apps, keys, system)
+  sakura version
 H
 }
 
@@ -409,6 +637,13 @@ case "${1:-help}" in
     rebuild-status) cmd_rebuild_status ;;
     log)            shift; cmd_log "$@" ;;
     rollback)       cmd_rollback ;;
+    update)         cmd_update ;;
+    sysinfo)        cmd_sysinfo ;;
+    specs)          cmd_specs ;;
+    profile)        shift; cmd_profile "$@" ;;
+    open)           shift; cmd_open "$@" ;;
+    welcome)        cmd_welcome ;;
+    version|-v|--version) echo "sakura $SAKURA_VERSION" ;;
     generations)    cmd_generations ;;
     save)           shift; cmd_save "$@" ;;
     status)         cmd_status ;;

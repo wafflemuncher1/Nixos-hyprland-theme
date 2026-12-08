@@ -368,7 +368,7 @@ PanelWindow {
         masterWindow.targetW = t.w;
         masterWindow.targetH = t.h;
         
-        let props = newWidget === "wallpaper" ? { "widgetArg": arg } : {};
+        let props = (newWidget === "wallpaper" || newWidget === "sakura") ? { "widgetArg": arg } : {};
 	props["notifModel"] = masterWindow.notifModel;
 	props["layoutWidth"] = t.w;
 	props["layoutHeight"] = t.h;

@@ -47,7 +47,6 @@ inotifywait -m -q -e close_write,moved_to --format '%w%f' "$(dirname "$SETTINGS_
             
             LANG=$(jq -r '.language // empty' "$SETTINGS_FILE")
             KB_OPT=$(jq -r '.kbOptions // empty' "$SETTINGS_FILE")
-            GUIDE_STARTUP=$(jq -r '.openGuideAtStartup' "$SETTINGS_FILE")
             WP_DIR=$(jq -r '.wallpaperDir // empty' "$SETTINGS_FILE")
 
             [ -n "$LANG" ] && [ "$LANG" != "null" ] && sed -i "s/^ *kb_layout =.*/    kb_layout = $LANG/" "$SETTINGS_CONF"
@@ -56,12 +55,6 @@ inotifywait -m -q -e close_write,moved_to --format '%w%f' "$(dirname "$SETTINGS_
                 sed -i "s/^ *kb_options =.*/    kb_options = $KB_OPT/" "$SETTINGS_CONF"
             else
                 sed -i "s/^ *kb_options =.*/    kb_options = /" "$SETTINGS_CONF"
-            fi
-
-            if [ "$GUIDE_STARTUP" == "true" ]; then
-                sed -i 's|^#*[[:space:]]*exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide.*|exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide \&|' "$AUTOSTART_CONF"
-            elif [ "$GUIDE_STARTUP" == "false" ]; then
-                sed -i 's|^exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide.*|# exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide \&|' "$AUTOSTART_CONF"
             fi
 
             if [ -n "$WP_DIR" ] && [ "$WP_DIR" != "null" ]; then
@@ -99,12 +92,7 @@ EOF
 
 EOF
             jq -r '.startup[]? | "exec-once = \(.command)"' "$SETTINGS_FILE" >> "$AUTOSTART_CONF"
-            GUIDE=$(jq -r '.openGuideAtStartup // false' "$SETTINGS_FILE" 2>/dev/null)
-            if [[ "$GUIDE" == "true" ]]; then
-                echo "exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide &" >> "$AUTOSTART_CONF"
-            else
-                echo "# exec-once = ~/.config/hypr/scripts/qs_manager.sh toggle guide &" >> "$AUTOSTART_CONF"
-            fi
+            echo "exec-once = sakura welcome" >> "$AUTOSTART_CONF"
             echo "$NEW_STARTUP" > "$CACHE_DIR/startup"
         fi
 
