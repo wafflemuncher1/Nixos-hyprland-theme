@@ -226,7 +226,7 @@ Item {
           sub: "Hand-picked apps by category. Click Get, then Apply to install.",
           keys: "app library store browse discover install get apps games browsers music video creative office developer crypto wallet privacy" },
         { title: "My Apps",    icon: iApps,   group: "APPS",
-          sub: "Add or remove apps. They install the next time you apply changes.",
+          sub: "Everything installed on your computer. Uninstall apps you added; it takes effect when you apply.",
           keys: "apps app install programs software packages add remove uninstall browser chrome firefox discord" },
         { title: "Markets",    icon: iChart,  group: "APPS",
           sub: "Your crypto watchlist, currency and price alerts.",
@@ -465,6 +465,40 @@ Item {
     property string layoutQuery: ""
     property var startupList: []
     property var installedApps: []
+    // ---- My Apps ----
+    property string myAppsQuery: ""
+    readonly property bool myAppsSearchMode: searching || results.length > 0 || (searchedOnce && myAppsQuery.trim() !== "")
+    function normName(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+    readonly property var appAliases: ({ "vscode": "code", "vscodium": "codium", "jetbrains.idea": "idea", "libreoffice-qt": "libreoffice", "libreoffice": "libreoffice", "tor-browser": "torbrowser", "obs-studio": "obs" })
+    function desktopFor(attr, cat) {
+        let base = appAliases[attr] || String(attr).split(".").pop().replace(/-(bin|qt|qt6|stable|desktop|wayland)$/, "");
+        let n = normName(base), nn = cat ? normName(cat.name) : "";
+        let bin = a => normName(String(a.cmd || "").split(" ")[0].split("/").pop());
+        return installedApps.find(a => normName(a.id) === n || bin(a) === n)
+            || installedApps.find(a => (nn !== "" && normName(a.name) === nn) || normName(a.name) === n)
+            || installedApps.find(a => normName(a.id).indexOf(n) !== -1 || bin(a).indexOf(n) === 0);
+    }
+    readonly property var myAppCards: {
+        let q = myAppsQuery.trim().toLowerCase();
+        let list = apps.map(attr => {
+            let c = (catalog.apps || []).find(x => x.attr === attr);
+            let d = desktopFor(attr, c);
+            return { attr: attr, mine: true, deskId: d ? d.id : "",
+                     name: c ? c.name : (d ? d.name : attr),
+                     desc: c ? c.desc : (d ? "Added by you" : "Added by you · " + attr),
+                     icon: c ? c.icon : "", sysIcon: d ? d.icon : "", cmd: d ? d.cmd : "" };
+        });
+        return list.filter(a => q === "" || (a.name + " " + a.attr + " " + a.desc).toLowerCase().indexOf(q) !== -1)
+                   .sort((x, y) => x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1);
+    }
+    readonly property var builtInCards: {
+        let q = myAppsQuery.trim().toLowerCase();
+        let taken = {};
+        apps.forEach(attr => { let d = desktopFor(attr, (catalog.apps || []).find(x => x.attr === attr)); if (d) taken[d.id] = true; });
+        return installedApps.filter(a => !taken[a.id] && (q === "" || (a.name + " " + a.id).toLowerCase().indexOf(q) !== -1))
+            .map(a => ({ attr: "", mine: false, name: a.name, desc: a.cmd.split(" ")[0].split("/").pop(), icon: "", sysIcon: a.icon, cmd: a.cmd }));
+    }
+    function refreshInstalled() { installedCmd.go(["sakura", "startup", "apps"], (c, out) => { try { installedApps = JSON.parse(out); } catch (e) {} }); }
     property string startupQuery: ""
     readonly property var layoutCodes: String(input.layouts || "us").split(",").filter(x => x !== "")
     readonly property var keysShown: {
@@ -871,6 +905,7 @@ Item {
         if (tab === pKeyboard) refreshKeyboard();
         if (tab === pDisplay) refreshDisplay();
         if (tab === pLibrary) { refreshCatalog(); refreshApps(); }
+        if (tab === pApps) { refreshCatalog(); refreshApps(); refreshInstalled(); }
         if (tab === pPhone) refreshPhone();
     }
 
@@ -2444,7 +2479,7 @@ Item {
                                     opacity: window.dockCfg.mode === "always" ? 1 : 0.6
                                     x: barPv.dockSide === "left" ? window.s(10) : (barPv.dockSide === "right" ? parent.width - width - window.s(10) : (parent.width - width) / 2)
                                     y: vert ? ((barPv.pvBottom ? window.s(8) : window.s(44)) + (barPv.pvBottom ? parent.height - window.s(44) : parent.height - window.s(8)) - height) / 2
-                                            : parent.height - height - window.s(10) - (shareEdge ? window.s(32) : 0)
+                                            : parent.height - height - window.s(10) - (shareEdge ? window.s(2) : 0)
                                     Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
                                     Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
                                     Grid {
@@ -2579,7 +2614,7 @@ Item {
                                             SettingRow { label: "Show the dock"; Toggle { checked: window.dockCfg.enabled !== false; onToggled: on => window.setUi("dock.enabled", on) } }
                                             SettingRow {
                                                 label: "Show it"
-                                                sub: window.dockCfg.mode === "always" ? "Windows make room for it" : "Slides in when the mouse touches the edge"
+                                                sub: window.dockCfg.mode === "always" ? "Stays up, floating over your windows" : "Slides in when the mouse touches the edge"
                                                 Segmented {
                                                     enabled: window.dockCfg.enabled !== false
                                                     options: [{ key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
@@ -2603,7 +2638,7 @@ Item {
                                             Text {
                                                 visible: window.dockCfg.enabled !== false && window.dockCfg.mode !== "always" && (window.dockCfg.position || "bottom") === "bottom" && window.bar.position === "bottom"
                                                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                text: "With the bar at the bottom too, the dock pops up when you hover just above the bar."
+                                                text: "With the bar at the bottom too, the dock covers the middle of the bar while it's showing."
                                                 font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
                                             }
                                             Btn {
@@ -3860,39 +3895,120 @@ Item {
                         // =====================================================
                         // APPS
                         // =====================================================
-                        RowLayout {
+ColumnLayout {
                             anchors.fill: parent
-                            spacing: window.s(16)
+                            spacing: window.s(12)
                             visible: window.tab === window.pApps
 
-                            // search + results
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: window.s(12)
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(10)
-                                    Field {
-                                        id: appSearch
+                            component MyAppCard: Rectangle {
+                                id: mc
+                                property var app: ({})
+                                readonly property bool busy: window.busyApp === mc.app.attr
+                                implicitHeight: window.s(118)
+                                radius: window.s(16)
+                                color: mcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
+                                border.width: 1; border.color: mc.app.mine ? window.alpha(window.pink, 0.22) : window.alpha(window.text, 0.06)
+                                Behavior on color { ColorAnimation { duration: 140 } }
+                                MouseArea { id: mcMa; anchors.fill: parent; hoverEnabled: true }
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: window.s(12)
+                                    spacing: window.s(8)
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(44)
-                                        icon: window.iSearch
-                                        placeholder: "Search 120,000+ apps… (chrome, obs, spotify)"
-                                        onAccepted: window.search(text)
+                                        spacing: window.s(12)
+                                        Item {
+                                            Layout.preferredWidth: window.s(42); Layout.preferredHeight: window.s(42)
+                                            Image {
+                                                id: mcImg
+                                                anchors.fill: parent
+                                                source: mc.app.icon ? "assets/apps/" + mc.app.icon + ".svg"
+                                                      : (mc.app.sysIcon ? (String(mc.app.sysIcon).startsWith("/") ? "file://" + mc.app.sysIcon : "image://icon/" + mc.app.sysIcon) : "")
+                                                sourceSize.width: width * 2; sourceSize.height: height * 2
+                                                fillMode: Image.PreserveAspectFit; smooth: true; asynchronous: true
+                                                visible: status === Image.Ready
+                                            }
+                                            Rectangle {
+                                                anchors.fill: parent; visible: mcImg.status !== Image.Ready
+                                                radius: width * 0.28; color: window.alpha(window.pink, 0.22)
+                                                Text { anchors.centerIn: parent; text: String(mc.app.name || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.46; font.weight: Font.Black; color: window.pink }
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                                            spacing: window.s(2)
+                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                        }
                                     }
-                                    Btn {
-                                        Layout.preferredHeight: window.s(44)
-                                        primary: true
-                                        label: window.searching ? "Searching" : "Search"
-                                        busy: window.searching
-                                        enabled: appSearch.text.trim() !== ""
-                                        onClicked: window.search(appSearch.text)
+                                    Item { Layout.fillHeight: true }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(6)
+                                        Btn {
+                                            visible: !!mc.app.cmd
+                                            label: "Open"; icon: window.iRocket
+                                            onClicked: Quickshell.execDetached(["hyprctl", "dispatch", "exec", "--", mc.app.cmd])
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Btn {
+                                            visible: mc.app.mine
+                                            label: mc.busy ? "Removing" : "Uninstall"
+                                            icon: window.iDelete
+                                            tint: window.red
+                                            busy: mc.busy
+                                            confirm: true; confirmLabel: "Sure?"
+                                            enabled: window.busyApp === "" || mc.busy
+                                            onClicked: window.removeApp(mc.app.attr)
+                                        }
+                                        Text {
+                                            visible: !mc.app.mine
+                                            text: "Part of Sakura"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                                        }
                                     }
                                 }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: window.s(10)
+                                Field {
+                                    id: appSearch
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(44)
+                                    icon: window.iSearch
+                                    placeholder: "Find one of your apps… (Enter searches 120,000+ to install)"
+                                    onTextChanged: { window.myAppsQuery = text; if (text.trim() === "") { window.results = []; window.searchedOnce = false; } }
+                                    onAccepted: if (text.trim() !== "") window.search(text)
+                                }
+                                Btn {
+                                    Layout.preferredHeight: window.s(44)
+                                    visible: window.myAppsSearchMode
+                                    label: "My apps"
+                                    icon: window.iApps
+                                    onClicked: { appSearch.text = ""; window.results = []; window.searchedOnce = false; }
+                                }
+                                Btn {
+                                    Layout.preferredHeight: window.s(44)
+                                    label: window.searching ? "Searching" : "Find new apps"
+                                    busy: window.searching
+                                    icon: window.iSearch
+                                    tint: window.mauve
+                                    enabled: appSearch.text.trim() !== ""
+                                    onClicked: window.search(appSearch.text)
+                                }
+                                Btn {
+                                    Layout.preferredHeight: window.s(44)
+                                    primary: true
+                                    label: "App Library"
+                                    icon: window.iStore
+                                    onClicked: window.tab = window.pLibrary
+                                }
+                            }
 
                                 Rectangle {
+                                    visible: window.myAppsSearchMode
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     radius: window.s(16)
@@ -3983,115 +4099,62 @@ Item {
                                                                   : "Search for anything: browsers, games, editors, tools. Hit Add, then Apply, and it's installed."
                                     }
                                 }
-                            }
 
-                            // your apps
-                            ColumnLayout {
-                                Layout.preferredWidth: window.s(330)
-                                Layout.maximumWidth: window.s(330)
-                                Layout.fillWidth: false
+                            Flickable {
+                                id: myFlick
+                                visible: !window.myAppsSearchMode
+                                Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                spacing: window.s(12)
+                                contentWidth: width
+                                contentHeight: myCol.implicitHeight + window.s(10)
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                Card {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    title: "Your apps (" + window.apps.length + ")"
-                                    icon: window.iApps
-                                    subtitle: "Click × to remove. Pink ones install when you apply."
-
-                                    Flickable {
-                                        id: appFlick
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(300)
-                                        contentWidth: width
-                                        contentHeight: appFlow.implicitHeight
-                                        clip: true
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                        Flow {
-                                            id: appFlow
-                                            width: appFlick.width
-                                            spacing: window.s(7)
-                                            Repeater {
-                                                model: window.apps
-                                                delegate: Rectangle {
-                                                    id: chip
-                                                    required property var modelData
-                                                    readonly property bool isNew: window.addedApps.indexOf(modelData) !== -1
-                                                    readonly property bool working: window.busyApp === modelData
-                                                    height: window.s(32)
-                                                    width: chipRow.implicitWidth + window.s(20)
-                                                    radius: height / 2
-                                                    color: chip.isNew ? window.alpha(window.pink, 0.18) : window.alpha(window.surface1, 0.55)
-                                                    border.width: chip.isNew ? 1 : 0
-                                                    border.color: window.alpha(window.pink, 0.5)
-                                                    opacity: chip.working ? 0.5 : 1
-                                                    RowLayout {
-                                                        id: chipRow
-                                                        anchors.centerIn: parent
-                                                        spacing: window.s(6)
-                                                        Text { text: chip.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
-                                                        Text {
-                                                            text: window.iClose
-                                                            font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14)
-                                                            color: xMa.containsMouse ? window.red : window.overlay1
-                                                            MouseArea {
-                                                                id: xMa
-                                                                anchors.fill: parent; anchors.margins: -window.s(5)
-                                                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                                onClicked: window.removeApp(chip.modelData)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                ColumnLayout {
+                                    id: myCol
+                                    width: myFlick.width - window.s(10)
+                                    spacing: window.s(10)
+                                    readonly property real cardW: (width - window.s(12) * 2) / 3
 
                                     Text {
-                                        visible: window.removedApps.length > 0
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.WordWrap
-                                        text: "Will be removed: " + window.removedApps.join(", ")
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.red
+                                        visible: window.myAppCards.length > 0
+                                        text: "INSTALLED BY YOU  ·  " + window.myAppCards.length
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
                                     }
-                                }
-
-                                Card {
-                                    Layout.fillWidth: true
-                                    title: "Popular"
-                                    icon: window.iFlower
-                                    tint: window.mauve
                                     Flow {
                                         Layout.fillWidth: true
-                                        spacing: window.s(7)
+                                        spacing: window.s(12)
                                         Repeater {
-                                            model: window.quickPicks.filter(p => !window.hasApp(p.attr))
-                                            delegate: Rectangle {
-                                                id: pick
-                                                required property var modelData
-                                                height: window.s(32)
-                                                width: pickRow.implicitWidth + window.s(20)
-                                                radius: height / 2
-                                                color: pickMa.containsMouse ? window.alpha(window.mauve, 0.25) : window.alpha(window.mauve, 0.12)
-                                                Behavior on color { ColorAnimation { duration: 140 } }
-                                                opacity: window.busyApp === pick.modelData.attr ? 0.5 : 1
-                                                RowLayout {
-                                                    id: pickRow
-                                                    anchors.centerIn: parent
-                                                    spacing: window.s(5)
-                                                    Text { text: window.busyApp === pick.modelData.attr ? window.iSpin : window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13); color: window.mauve }
-                                                    Text { text: pick.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
-                                                }
-                                                MouseArea { id: pickMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.addApp(pick.modelData.attr) }
-                                            }
+                                            model: window.myAppCards
+                                            delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
                                         }
+                                    }
+                                    Text {
+                                        visible: window.builtInCards.length > 0
+                                        Layout.topMargin: window.s(10)
+                                        text: "BUILT INTO YOUR SYSTEM  ·  " + window.builtInCards.length
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(12)
+                                        Repeater {
+                                            model: window.builtInCards
+                                            delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
+                                        }
+                                    }
+                                    Empty {
+                                        visible: window.myAppCards.length === 0 && window.builtInCards.length === 0
+                                        Layout.fillWidth: true; Layout.topMargin: window.s(50)
+                                        icon: window.iSearch
+                                        title: window.myAppsQuery.trim() === "" ? "Loading your apps…" : "None of your apps match \"" + window.myAppsQuery.trim() + "\""
+                                        body: window.myAppsQuery.trim() === "" ? "" : "Press Enter to search everything you could install."
                                     }
                                 }
                             }
                         }
+
 
                         // =====================================================
                         // NETWORK & PRIVACY

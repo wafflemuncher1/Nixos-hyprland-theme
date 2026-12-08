@@ -30,7 +30,17 @@ Variants {
             // ---------------------------------------------------------- settings
             property bool enabledSetting: true
             property string mode: "hover"          // hover | always
-            property string side: "bottom"         // bottom | left | right
+            // Which edge is read once, before the window appears: a layer window
+            // can't move to another edge while it's open, so changing the side
+            // restarts the dock instead (that's what made it vanish on the sides).
+            FileView { id: firstRead; path: Quickshell.env("HOME") + "/.config/hypr/settings.json"; blockLoading: true }
+            readonly property string startSide: {
+                try {
+                    let p = ((JSON.parse(firstRead.text() || "{}") || {}).dock || {}).position;
+                    return (p === "left" || p === "right") ? p : "bottom";
+                } catch (e) { return "bottom"; }
+            }
+            readonly property string side: startSide   // bottom | left | right
             property bool indicators: true
             property int count: 6
             property bool barBottom: false
@@ -60,13 +70,13 @@ Variants {
             readonly property int thick: cell + pad * 2      // the dock's own thickness
             readonly property int gap: s(8)                  // space between dock and screen edge
             readonly property int room: s(200)               // transparent space for tooltips/menu
-            readonly property int strip: barBottom && side === "bottom" ? s(6) : 3
+            readonly property int strip: 3
 
             WlrLayershell.namespace: "sakura-dock"
-            WlrLayershell.layer: WlrLayer.Top
+            // floats over everything (windows and the bar); never pushes windows aside
+            WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-            exclusionMode: ExclusionMode.Normal
-            exclusiveZone: always ? thick + gap : 0
+            exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             visible: enabledSetting
 
@@ -204,7 +214,8 @@ Variants {
                             let d = p.dock || {}, b = p.bar || {};
                             dock.enabledSetting = d.enabled !== false;
                             dock.mode = d.mode === "always" ? "always" : "hover";
-                            dock.side = (d.position === "left" || d.position === "right") ? d.position : "bottom";
+                            let newSide = (d.position === "left" || d.position === "right") ? d.position : "bottom";
+                            if (newSide !== dock.side) { Quickshell.reload(true); return; }
                             dock.indicators = d.indicators !== false;
                             let n = Number(d.count);
                             dock.count = (n >= 3 && n <= 12) ? n : 6;

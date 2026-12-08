@@ -79,7 +79,13 @@ Variants {
             // "mainColor" repaints the bar's background and greys (text is
             // picked automatically so it stays readable); "accentColor"
             // replaces the highlight colors. Empty = follow the theme.
-            property string barPosition: "top"
+            // Top/bottom is read once before the bar appears; switching it
+            // restarts the bar (a layer window can't hop edges while open).
+            FileView { id: firstRead; path: Quickshell.env("HOME") + "/.config/hypr/settings.json"; blockLoading: true }
+            readonly property string barPosition: {
+                try { return ((JSON.parse(firstRead.text() || "{}") || {}).bar || {}).position === "bottom" ? "bottom" : "top"; }
+                catch (e) { return "top"; }
+            }
             property bool barBottom: barPosition === "bottom"
             property string mainHex: ""
             property string accentHex: ""
@@ -225,7 +231,7 @@ Variants {
                                 barWindow.clock24h = bar.clock24h === true;
                                 barWindow.clockSeconds = bar.clockSeconds !== false;
                                 if (bar.coins !== undefined) barWindow.barCoinCount = Math.max(0, Math.min(6, Number(bar.coins) || 0));
-                                barWindow.barPosition = bar.position === "bottom" ? "bottom" : "top";
+                                if ((bar.position === "bottom" ? "bottom" : "top") !== barWindow.barPosition) { Quickshell.reload(true); return; }
                                 barWindow.mainHex = typeof bar.mainColor === "string" ? bar.mainColor : "";
                                 barWindow.accentHex = typeof bar.accentColor === "string" ? bar.accentColor : "";
                                 let op = Number(bar.opacity);
