@@ -27,7 +27,7 @@ function s(val, scale) {
     return Math.round(val * scale);
 }
 
-function getLayout(name, mx, my, mw, mh, userScale) {
+function getLayout(name, mx, my, mw, mh, userScale, barBottom) {
     let scale = getScale(mw, mh, userScale);
 
     let base = {
@@ -74,6 +74,10 @@ function getLayout(name, mx, my, mw, mh, userScale) {
     if (!base[name]) return null;
     
     let t = base[name];
+    // Bar on the bottom (Sakura → Bar): popups that hang off the bar open
+    // upwards from it instead.
+    if (barBottom && ["battery", "network", "volume", "vpn", "markets", "calendar", "music"].indexOf(name) >= 0)
+        t.ry = mh - t.h - s(60, scale);
     t.x = mx + t.rx;
     t.y = my + t.ry;
     

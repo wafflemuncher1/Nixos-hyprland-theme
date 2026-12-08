@@ -48,10 +48,11 @@ PanelWindow {
     
     Item {
         id: topBarHole
-        anchors.top: parent.top
+        // the bar's spot stays clickable while a popup is open (top or bottom)
+        y: masterWindow.barBottom ? parent.height - height : 0
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 48 
+        height: masterWindow.barBottom ? 56 : 48
 
         anchors.leftMargin: (masterWindow.currentActive !== "hidden" && masterWindow.animX < 10) ? masterWindow.animW : 0
         anchors.rightMargin: (masterWindow.currentActive !== "hidden" && (masterWindow.animX + masterWindow.animW) > (parent.width - 10)) ? masterWindow.animW : 0
@@ -109,6 +110,8 @@ PanelWindow {
     property real targetH: 1
 
     property real globalUiScale: 1.0
+    property bool barBottom: false
+    onBarBottomChanged: handleNativeScreenChange()
 
     // =========================================================
     // --- DAEMON: NOTIFICATION HANDLING
@@ -231,6 +234,7 @@ PanelWindow {
         id: osdPopups
         popupModel: activePopupsModel
         uiScale: masterWindow.globalUiScale
+        barBottom: masterWindow.barBottom
     }
     // =========================================================
 
@@ -250,6 +254,7 @@ PanelWindow {
                         if (parsed.uiScale !== undefined && masterWindow.globalUiScale !== parsed.uiScale) {
                             masterWindow.globalUiScale = parsed.uiScale;
                         }
+                        masterWindow.barBottom = !!(parsed.bar && parsed.bar.position === "bottom");
                     }
                 } catch (e) {
                     console.log("Error parsing settings.json in main.qml:", e);
@@ -274,7 +279,7 @@ PanelWindow {
     }
 
     function getLayout(name) {
-        return Registry.getLayout(name, 0, 0, masterWindow.width, masterWindow.height, masterWindow.globalUiScale);
+        return Registry.getLayout(name, 0, 0, masterWindow.width, masterWindow.height, masterWindow.globalUiScale, masterWindow.barBottom);
     }
 
     Connections {

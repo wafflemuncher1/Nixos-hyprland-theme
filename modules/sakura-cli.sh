@@ -7,7 +7,7 @@
 
 set -uo pipefail
 
-SAKURA_VERSION="0.5.0"
+SAKURA_VERSION="0.6.0"
 ME="${USER:-$(id -un)}"
 
 SECRETS_DIR="/etc/sakura/secrets"
@@ -797,13 +797,14 @@ startup_apps() {  # installed apps with a menu entry
                     $1 == "Name" && name == "" { name = substr($0, 6) }
                     $1 == "Exec" && exec == "" { exec = substr($0, 6) }
                     $1 == "Icon" && icon == "" { icon = substr($0, 6) }
+                    $1 == "StartupWMClass" && wm == "" { wm = substr($0, 16) }
                     $1 == "NoDisplay" && $2 == "true" { hide = 1 }
                     $1 == "Type" && $2 != "Application" { hide = 1 }
-                    END { if (!hide && name != "" && exec != "") printf "%s\t%s\t%s\t%s\n", file, name, exec, icon }' "$f"
+                    END { if (!hide && name != "" && exec != "") printf "%s\t%s\t%s\t%s\t%s\n", file, name, exec, icon, wm }' "$f"
             done
         done
     } | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t")
-        | {id: .[0], name: .[1], cmd: (.[2] | gsub(" ?%[a-zA-Z]"; "") | gsub("^\\s+|\\s+$"; "")), icon: .[3]}]
+        | {id: .[0], name: .[1], cmd: (.[2] | gsub(" ?%[a-zA-Z]"; "") | gsub("^\\s+|\\s+$"; "")), icon: .[3], wm: (.[4] // "")}]
         | unique_by(.name) | sort_by(.name | ascii_downcase)'
 }
 
@@ -830,6 +831,33 @@ cmd_startup() {
             ;;
         apply) startup_write_conf ;;
         *) die "startup: list | apps | add <command> [name] | remove <number>" ;;
+    esac
+}
+
+# ---- dock: which apps you use most ------------------------------------------
+# Every launch from the dock or Sakura Search adds one to that app's count in
+# ~/.cache/sakura/app-usage.json; the dock shows the top ones.
+USAGE_FILE="$HOME/.cache/sakura/app-usage.json"
+cmd_dock() {
+    local sub="${1:-usage}"; shift || true
+    case "$sub" in
+        usage) if [ -f "$USAGE_FILE" ] && jq -e 'type == "object"' "$USAGE_FILE" >/dev/null 2>&1; then jq -c . "$USAGE_FILE"; else echo '{}'; fi ;;
+        used)
+            [ $# -eq 1 ] && [[ "$1" =~ ^[A-Za-z0-9._+@-]{1,120}$ ]] || die "usage: sakura dock used <app id>"
+            mkdir -p "$(dirname "$USAGE_FILE")"
+            local cur tmp; cur=$(cmd_dock usage)
+            tmp=$(mktemp "$USAGE_FILE.XXXXXX")
+            jq -c --arg i "$1" '.[$i] = ((.[$i] // 0) + 1)' <<<"$cur" > "$tmp" && mv "$tmp" "$USAGE_FILE" || rm -f "$tmp"
+            ;;
+        forget)
+            [ $# -eq 1 ] || die "usage: sakura dock forget <app id>|all"
+            if [ "$1" = all ]; then rm -f "$USAGE_FILE"; echo "cleared"; return; fi
+            local cur tmp; cur=$(cmd_dock usage)
+            tmp=$(mktemp "$USAGE_FILE.XXXXXX")
+            jq -c --arg i "$1" 'del(.[$i])' <<<"$cur" > "$tmp" && mv "$tmp" "$USAGE_FILE" || rm -f "$tmp"
+            echo "removed from the dock"
+            ;;
+        *) die "dock: usage | used <app id> | forget <app id>|all" ;;
     esac
 }
 
@@ -1561,7 +1589,7 @@ cmd_theme() {
 }
 
 # ---- desktop settings the bar + popups read live (~/.config/hypr/settings.json)
-UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3}}'
+UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6}}'
 
 cmd_ui() {
     local sub="${1:-get}"; shift || true
@@ -1570,7 +1598,7 @@ cmd_ui() {
             local cur='{}'; [ -f "$HYPR_SETTINGS" ] && cur=$(jq -c . "$HYPR_SETTINGS" 2>/dev/null || echo '{}')
             jq -nc --argjson d "$UI_DEFAULTS" --argjson c "$cur" \
                 '{uiScale: ($c.uiScale // $d.uiScale), workspaceCount: ($c.workspaceCount // $d.workspaceCount),
-                  wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {}))}'
+                  wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {})), dock: ($d.dock + ($c.dock // {}))}'
             ;;
         set)
             [ $# -eq 2 ] || die "usage: sakura ui set <setting> <value>"
@@ -1581,6 +1609,16 @@ cmd_ui() {
                 bar.coins) int_in "$2" 0 6 || die "bar.coins: 0-6"; v="$2" ;;
                 bar.showMedia|bar.showVpn|bar.showCrypto|bar.clock24h|bar.clockSeconds)
                     case "$2" in true|false) v="$2" ;; *) die "$1: true or false" ;; esac ;;
+                bar.position) case "$2" in top|bottom) v="\"$2\"" ;; *) die "bar.position: top or bottom" ;; esac ;;
+                bar.mainColor|bar.accentColor)
+                    [[ -z "$2" || "$2" =~ ^#[0-9a-fA-F]{6}$ ]] || die "$1: a color like #ff8fb1, or empty for the theme"
+                    v="\"${2,,}\"" ;;
+                bar.opacity) [[ "$2" =~ ^[01]?\.?[0-9]+$ ]] && awk -v x="$2" 'BEGIN{exit !(x>=0.3 && x<=1)}' || die "bar.opacity: 0.3-1"; v="$2" ;;
+                dock.enabled|dock.indicators)
+                    case "$2" in true|false) v="$2" ;; *) die "$1: true or false" ;; esac ;;
+                dock.mode) case "$2" in hover|always) v="\"$2\"" ;; *) die "dock.mode: hover or always" ;; esac ;;
+                dock.position) case "$2" in bottom|left|right) v="\"$2\"" ;; *) die "dock.position: bottom, left or right" ;; esac ;;
+                dock.count) int_in "$2" 3 12 || die "dock.count: 3-12"; v="$2" ;;
                 *) die "unknown ui setting '$1'" ;;
             esac
             mkdir -p "$(dirname "$HYPR_SETTINGS")"
@@ -1673,7 +1711,8 @@ sakura — Sakura control
 
   sakura look get|set|reset       gaps, borders, rounding, blur, animations
   sakura theme mode|accent|style  colors from wallpaper or a color you pick
-  sakura ui get|set               bar modules, clock, workspaces, UI scale
+  sakura ui get|set               bar look/position, dock, clock, workspaces, UI scale
+  sakura dock usage|forget <id>   the apps the dock shows (most used first)
 
   sakura rebuild [switch|boot|test|dry]   apply changes safely
   sakura rebuild-status           last rebuild result (JSON)
@@ -1727,6 +1766,7 @@ case "${1:-help}" in
     get)            shift; cmd_get "$@" ;;
     set)            shift; cmd_set "$@" ;;
     apps)           shift; cmd_apps "$@" ;;
+    dock)           shift; cmd_dock "$@" ;;
     coins)          shift; cmd_coins "$@" ;;
     rebuild)        shift; cmd_rebuild "$@" ;;
     rebuild-status) cmd_rebuild_status ;;

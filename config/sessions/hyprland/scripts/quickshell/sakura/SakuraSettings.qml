@@ -210,9 +210,9 @@ Item {
         { title: "Appearance", icon: iPalette, group: "LOOK",
           sub: "Colors, size, window gaps, rounding, blur and animations. Changes show instantly.",
           keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed" },
-        { title: "Bar",        icon: iBar,    group: "LOOK",
-          sub: "What shows in your top bar. Changes show instantly.",
-          keys: "bar topbar top panel clock time 24 hour seconds workspaces media music vpn crypto ticker modules" },
+        { title: "Bar & Dock", icon: iBar,    group: "LOOK",
+          sub: "Your bar's colors and position, the dock, and what shows in them. Changes show instantly.",
+          keys: "bar topbar top bottom panel position color colour main accent secondary picker opacity transparency clock time 24 hour seconds workspaces media music vpn crypto ticker modules dock taskbar apps most used running open hover pinned launcher" },
         { title: "Keyboard & Input", icon: iKeyboard, group: "DEVICE",
           sub: "Shortcuts, keyboard layouts, mouse and touchpad, apps that open at login.",
           keys: "keyboard shortcuts keybinds hotkeys keys layout language typing repeat mouse touchpad trackpad pointer speed scroll natural tap click startup autostart login launch" },
@@ -408,7 +408,7 @@ Item {
     // ---- appearance / bar / markets state ----
     property var look: ({})
     property var theme: ({ mode: "wallpaper", accent: "#f5c2e7", style: "tonal-spot" })
-    property var ui: ({ uiScale: 1, workspaceCount: 8, bar: {} })
+    property var ui: ({ uiScale: 1, workspaceCount: 8, bar: {}, dock: {} })
     property var watchlist: []
     property var coinData: ({})
     property var coinResults: []
@@ -417,6 +417,9 @@ Item {
     property string alertCoin: ""
     property string alertType: "above"
     readonly property var bar: ui.bar || ({})
+    readonly property var dockCfg: ui.dock || ({})
+    readonly property var barMainSwatches: ["#11111b", "#1e1e2e", "#24273a", "#2a1f2d", "#3b2433", "#1f2a24", "#f4e8ee", "#ffffff"]
+    readonly property var barAccentSwatches: ["#ff8fb1", "#f5c2e7", "#cba6f7", "#89b4fa", "#74c7ec", "#94e2d5", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8"]
 
     readonly property var accentSwatches: ["#f5c2e7", "#cba6f7", "#89b4fa", "#74c7ec", "#94e2d5", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8"]
     readonly property var styles: [
@@ -707,7 +710,9 @@ Item {
     }
     function setUi(k, v) {
         let u = JSON.parse(JSON.stringify(ui));
-        if (k.startsWith("bar.")) { u.bar = u.bar || {}; u.bar[k.slice(4)] = v; } else u[k] = v;
+        let parts = k.split("."), o = u;
+        for (let i = 0; i < parts.length - 1; i++) { o[parts[i]] = o[parts[i]] || {}; o = o[parts[i]]; }
+        o[parts[parts.length - 1]] = v;
         ui = u;
         enqueue(["sakura", "ui", "set", k, String(v)], (code) => { if (code !== 0) refreshUi(); });
     }
@@ -1299,6 +1304,179 @@ Item {
             maskSource: avMask
             maskThresholdMin: 0.5
             maskSpreadAtMin: 1.0
+        }
+    }
+
+    // A color picker: saved swatch + (when opened) a saturation/brightness
+    // square, a hue strip, presets and a hex box. Emits `chosen` once you let
+    // go, and `draft` follows the mouse so previews can update live.
+    component ColorPick: ColumnLayout {
+        id: cp
+        property string label: ""
+        property string sub: ""
+        property string hex: ""              // saved value; "" = follow the theme
+        property color fallback: window.base // what "theme" looks like right now
+        property var swatches: []
+        property bool open: false
+        property string draft: ""
+        property real hh: 0
+        property real ss: 0
+        property real vv: 0
+        signal chosen(string hex)
+        readonly property color current: draft !== "" ? draft : (hex !== "" ? hex : fallback)
+        Layout.fillWidth: true
+        spacing: window.s(9)
+        function toHex(c) { let h = x => ("0" + Math.round(x * 255).toString(16)).slice(-2); return "#" + h(c.r) + h(c.g) + h(c.b); }
+        function load() {
+            let c = Qt.lighter(hex !== "" ? hex : fallback, 1.0);
+            hh = c.hsvHue < 0 ? hh : c.hsvHue; ss = c.hsvSaturation; vv = c.hsvValue;
+        }
+        function push() { draft = toHex(Qt.hsva(hh, ss, vv, 1)); }
+        function commit() { if (draft !== "") chosen(draft); }
+        onOpenChanged: if (open) load()
+        onHexChanged: { draft = ""; if (open) load(); }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: window.s(12)
+            Rectangle {
+                Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34); radius: window.s(10)
+                color: cp.current
+                border.width: 2; border.color: window.alpha(window.text, cp.open ? 0.5 : 0.15)
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cp.open = !cp.open }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: window.s(1)
+                Text { Layout.fillWidth: true; text: cp.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                Text {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: cp.hex === "" && cp.draft === "" ? "From your theme · " + cp.sub : (cp.draft !== "" ? cp.draft : cp.hex).toUpperCase() + " · " + cp.sub
+                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0
+                }
+            }
+            Btn { label: cp.open ? "Done" : "Change"; onClicked: { if (cp.open) cp.commit(); cp.open = !cp.open; } }
+        }
+
+        ColumnLayout {
+            visible: cp.open
+            Layout.fillWidth: true
+            spacing: window.s(9)
+
+            // saturation (→) × brightness (↑)
+            Rectangle {
+                id: svBox
+                Layout.fillWidth: true
+                Layout.preferredHeight: window.s(130)
+                radius: window.s(10)
+                color: Qt.hsva(cp.hh, 1, 1, 1)
+                clip: true
+                Rectangle {
+                    anchors.fill: parent; radius: parent.radius
+                    gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#ffffffff" } GradientStop { position: 1; color: "#00ffffff" } }
+                }
+                Rectangle {
+                    anchors.fill: parent; radius: parent.radius
+                    gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#ff000000" } }
+                }
+                Rectangle {
+                    width: window.s(16); height: width; radius: width / 2
+                    x: cp.ss * svBox.width - width / 2
+                    y: (1 - cp.vv) * svBox.height - height / 2
+                    color: cp.current
+                    border.width: 2; border.color: "#ffffff"
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.CrossCursor
+                    function pick(m) {
+                        cp.ss = Math.max(0, Math.min(1, m.x / width));
+                        cp.vv = 1 - Math.max(0, Math.min(1, m.y / height));
+                        cp.push();
+                    }
+                    onPressed: m => pick(m)
+                    onPositionChanged: m => { if (pressed) pick(m); }
+                    onReleased: cp.commit()
+                }
+            }
+
+            // hue
+            Rectangle {
+                id: hueBar
+                Layout.fillWidth: true
+                Layout.preferredHeight: window.s(14)
+                radius: height / 2
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.000; color: "#ff0000" }
+                    GradientStop { position: 0.167; color: "#ffff00" }
+                    GradientStop { position: 0.333; color: "#00ff00" }
+                    GradientStop { position: 0.500; color: "#00ffff" }
+                    GradientStop { position: 0.667; color: "#0000ff" }
+                    GradientStop { position: 0.833; color: "#ff00ff" }
+                    GradientStop { position: 1.000; color: "#ff0000" }
+                }
+                Rectangle {
+                    width: window.s(8); height: parent.height + window.s(6); radius: window.s(4)
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: cp.hh * hueBar.width - width / 2
+                    color: "#ffffff"; border.width: 1; border.color: "#55000000"
+                }
+                MouseArea {
+                    anchors.fill: parent; anchors.margins: -window.s(6)
+                    cursorShape: Qt.PointingHandCursor
+                    function pick(m) { cp.hh = Math.max(0, Math.min(0.999, (m.x - window.s(6)) / hueBar.width)); if (cp.ss < 0.05) cp.ss = 0.6; if (cp.vv < 0.05) cp.vv = 0.6; cp.push(); }
+                    onPressed: m => pick(m)
+                    onPositionChanged: m => { if (pressed) pick(m); }
+                    onReleased: cp.commit()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: window.s(6)
+                Repeater {
+                    model: cp.swatches
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.preferredWidth: window.s(22); Layout.preferredHeight: window.s(22); radius: window.s(7)
+                        color: modelData
+                        border.width: (cp.draft || cp.hex) === modelData ? 2 : 1
+                        border.color: (cp.draft || cp.hex) === modelData ? window.text : window.alpha(window.text, 0.15)
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { cp.draft = modelData; cp.chosen(modelData); } }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: window.s(8)
+                Rectangle {
+                    Layout.preferredWidth: window.s(110); Layout.preferredHeight: window.s(32); radius: window.s(9)
+                    color: window.alpha(window.surface1, 0.5)
+                    border.width: 1; border.color: hexIn.activeFocus ? window.pink : window.alpha(window.text, 0.08)
+                    TextInput {
+                        id: hexIn
+                        anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(8)
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: cp.toHex(cp.current).toUpperCase()
+                        maximumLength: 7
+                        selectByMouse: true
+                        font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold
+                        color: window.text
+                        selectionColor: window.alpha(window.pink, 0.4)
+                        onAccepted: {
+                            let t = text.trim().toLowerCase();
+                            if (!t.startsWith("#")) t = "#" + t;
+                            if (/^#[0-9a-f]{6}$/.test(t)) { cp.draft = t; cp.load(); cp.chosen(t); }
+                            else window.toast("Type a color like #FF8FB1", true);
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Btn { label: "Use theme"; enabled: cp.hex !== "" || cp.draft !== ""; onClicked: { cp.draft = ""; cp.chosen(""); } }
+            }
         }
     }
 
@@ -2163,44 +2341,80 @@ Item {
                         }
 
                         // =====================================================
-                        // BAR
+                        // BAR & DOCK
                         // =====================================================
                         ColumnLayout {
                             anchors.fill: parent
                             spacing: window.s(14)
                             visible: window.tab === window.pBar
 
-                            // live preview of your bar
+                            // live preview: a tiny screen with your bar and dock
                             Rectangle {
+                                id: barPv
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: window.s(66)
+                                Layout.preferredHeight: window.s(170)
                                 radius: window.s(16)
-                                color: window.alpha(window.crust, 0.7)
-                                border.width: 1; border.color: window.alpha(window.text, 0.05)
+                                clip: true
+                                border.width: 1; border.color: window.alpha(window.text, 0.06)
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.28)) }
+                                    GradientStop { position: 1; color: window.crust }
+                                }
+
+                                readonly property color pvMain: mainPick.draft !== "" ? mainPick.draft : (window.bar.mainColor ? window.bar.mainColor : window.base)
+                                readonly property color pvAccent: accentPick.draft !== "" ? accentPick.draft : (window.bar.accentColor ? window.bar.accentColor : window.blue)
+                                readonly property bool pvCustom: mainPick.draft !== "" || !!window.bar.mainColor
+                                readonly property color pvInk: !pvCustom ? window.text
+                                    : ((0.2126 * pvMain.r + 0.7152 * pvMain.g + 0.0722 * pvMain.b) > 0.55 ? "#1a1a1a" : "#f2f2f2")
+                                readonly property real pvAlpha: window.bar.opacity === undefined ? 0.75 : window.bar.opacity
+                                readonly property bool pvBottom: window.bar.position === "bottom"
+                                readonly property bool dockOn: window.dockCfg.enabled !== false
+                                readonly property string dockSide: window.dockCfg.position || "bottom"
 
                                 component Pill: Rectangle {
                                     property alias text: pt.text
-                                    property color fg: window.text
-                                    height: window.s(30); width: pt.implicitWidth + window.s(20); radius: window.s(9)
-                                    color: window.alpha(window.base, 0.95)
-                                    border.width: 1; border.color: window.alpha(window.text, 0.06)
-                                    Text { id: pt; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: parent.fg }
+                                    property color fg: barPv.pvInk
+                                    height: window.s(26); width: pt.implicitWidth + window.s(18); radius: window.s(8)
+                                    color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+                                    border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+                                    Text { id: pt; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: parent.fg }
                                 }
 
+                                // the bar
                                 Item {
-                                    anchors.fill: parent
-                                    anchors.margins: window.s(18)
+                                    id: pvBar
+                                    x: window.s(12); width: parent.width - window.s(24); height: window.s(26)
+                                    y: barPv.pvBottom ? parent.height - height - window.s(10) : window.s(10)
+                                    Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
                                     Row {
                                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                         spacing: window.s(5)
-                                        Pill { text: { let a = []; for (let i = 1; i <= Math.min(window.ui.workspaceCount || 8, 10); i++) a.push(i); return a.join(" "); } }
-                                        Pill { visible: window.bar.showMedia !== false; text: "♪ now playing"; fg: window.subtext1 }
+                                        Rectangle {
+                                            height: window.s(26); width: wsRow.implicitWidth + window.s(12); radius: window.s(8)
+                                            color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+                                            border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+                                            Row {
+                                                id: wsRow
+                                                anchors.centerIn: parent
+                                                spacing: window.s(3)
+                                                Repeater {
+                                                    model: Math.min(window.ui.workspaceCount || 8, 10)
+                                                    delegate: Rectangle {
+                                                        required property int index
+                                                        width: window.s(16); height: window.s(16); radius: window.s(5)
+                                                        color: index === 0 ? barPv.pvAccent : window.alpha(barPv.pvInk, 0.1)
+                                                        Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(8); font.weight: Font.Black; color: index === 0 ? barPv.pvMain : barPv.pvInk }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Pill { visible: window.bar.showMedia !== false; text: "♪ now playing"; fg: window.alpha(barPv.pvInk, 0.75) }
                                     }
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: window.s(5)
                                         Pill {
-                                            fg: window.blue
+                                            fg: barPv.pvAccent
                                             text: Qt.formatDateTime(previewClock.now, window.bar.clock24h ? (window.bar.clockSeconds === false ? "HH:mm" : "HH:mm:ss") : (window.bar.clockSeconds === false ? "h:mm AP" : "h:mm:ss AP"))
                                                   + ((window.bar.showCrypto !== false && (window.bar.coins === undefined ? 3 : window.bar.coins) > 0)
                                                      ? "  │  " + window.watchlist.slice(0, window.bar.coins === undefined ? 3 : window.bar.coins).map(c => window.coinSym(c)).join("  ")
@@ -2211,70 +2425,216 @@ Item {
                                     Row {
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         spacing: window.s(5)
-                                        Pill { text: "wifi  vol  bat"; fg: window.subtext0 }
+                                        Pill { text: "wifi  vol  bat"; fg: window.alpha(barPv.pvInk, 0.7) }
                                     }
                                     Timer { id: previewClock; property var now: new Date(); interval: 1000; running: window.tab === window.pBar; repeat: true; onTriggered: now = new Date() }
                                 }
-                            }
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: false
-                                Layout.alignment: Qt.AlignTop
-                                spacing: window.s(16)
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: false
-                                    Layout.alignment: Qt.AlignTop
-                                    spacing: window.s(14)
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Show in the bar"
-                                        icon: window.iBar
-                                        SettingRow { label: "Music player"; sub: "Only shows while something is playing"; Toggle { checked: window.bar.showMedia !== false; onToggled: on => window.setUi("bar.showMedia", on) } }
-                                        SettingRow { label: "Crypto ticker"; sub: "Next to the clock"; Toggle { checked: window.bar.showCrypto !== false; onToggled: on => window.setUi("bar.showCrypto", on) } }
-                                        SettingRow { label: "VPN button"; Toggle { checked: window.bar.showVpn !== false; onToggled: on => window.setUi("bar.showVpn", on) } }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Clock"
-                                        icon: window.iClock
-                                        tint: window.blue
-                                        SettingRow { label: "24-hour time"; sub: "14:30 instead of 2:30 PM"; Toggle { checked: window.bar.clock24h === true; onToggled: on => window.setUi("bar.clock24h", on) } }
-                                        SettingRow { label: "Show seconds"; Toggle { checked: window.bar.clockSeconds !== false; onToggled: on => window.setUi("bar.clockSeconds", on) } }
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.preferredWidth: window.s(400)
-                                    Layout.maximumWidth: window.s(400)
-                                    Layout.fillWidth: false
-                                    Layout.fillHeight: false
-                                    Layout.alignment: Qt.AlignTop
-                                    spacing: window.s(14)
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Workspaces"
-                                        icon: window.iGrid
-                                        tint: window.mauve
-                                        SettingRow { label: "How many"; sub: "Buttons on the left of your bar"; Stepper { value: window.ui.workspaceCount || 8; from: 1; to: 10; onMoved: v => window.setUi("workspaceCount", v) } }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Crypto in the bar"
-                                        icon: window.iChart
-                                        tint: window.peach
-                                        SettingRow {
-                                            label: "Coins shown"
-                                            sub: "The first ones in your watchlist"
-                                            Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                // the dock
+                                Rectangle {
+                                    id: pvDock
+                                    visible: barPv.dockOn
+                                    readonly property bool vert: barPv.dockSide !== "bottom"
+                                    readonly property bool shareEdge: barPv.dockSide === "bottom" && barPv.pvBottom
+                                    width: vert ? window.s(23) : pvDockRow.implicitWidth + window.s(10)
+                                    height: vert ? pvDockRow.implicitHeight + window.s(10) : window.s(23)
+                                    radius: window.s(8)
+                                    color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+                                    border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+                                    opacity: window.dockCfg.mode === "always" ? 1 : 0.6
+                                    x: barPv.dockSide === "left" ? window.s(10) : (barPv.dockSide === "right" ? parent.width - width - window.s(10) : (parent.width - width) / 2)
+                                    y: vert ? ((barPv.pvBottom ? window.s(8) : window.s(44)) + (barPv.pvBottom ? parent.height - window.s(44) : parent.height - window.s(8)) - height) / 2
+                                            : parent.height - height - window.s(10) - (shareEdge ? window.s(32) : 0)
+                                    Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                    Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                    Grid {
+                                        id: pvDockRow
+                                        anchors.centerIn: parent
+                                        spacing: window.s(4)
+                                        rows: pvDock.vert ? 6 : 1
+                                        columns: pvDock.vert ? 1 : 6
+                                        Repeater {
+                                            model: [window.pink, window.blue, window.green, window.peach, window.mauve, window.alpha(barPv.pvInk, 0.25)]
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                required property int index
+                                                width: window.s(13); height: window.s(13); radius: window.s(4)
+                                                color: modelData
+                                                Rectangle {
+                                                    visible: window.dockCfg.indicators !== false && index < 2
+                                                    width: index === 0 ? window.s(8) : window.s(3); height: window.s(2); radius: 1
+                                                    color: index === 0 ? barPv.pvAccent : barPv.pvInk
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    anchors.top: parent.bottom; anchors.topMargin: window.s(1)
+                                                }
+                                            }
                                         }
-                                        Btn { Layout.fillWidth: true; label: "Pick which coins"; icon: window.iChart; tint: window.peach; onClicked: window.tab = window.pMarkets }
+                                    }
+                                }
+                                Text {
+                                    visible: barPv.dockOn && window.dockCfg.mode !== "always"
+                                    anchors.horizontalCenter: pvDock.horizontalCenter
+                                    y: pvDock.vert ? pvDock.y + pvDock.height + window.s(4) : pvDock.y - height - window.s(4)
+                                    text: "shows on hover"
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Bold
+                                    color: window.alpha(window.text, 0.5)
+                                }
+                            }
+
+                            Flickable {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                contentWidth: width
+                                contentHeight: barCols.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                RowLayout {
+                                    id: barCols
+                                    width: parent.width - window.s(10)
+                                    spacing: window.s(16)
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(14)
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Colors"
+                                            icon: window.iPalette
+                                            subtitle: "For the bar and the dock. Text color is picked for you so it stays readable."
+                                            ColorPick {
+                                                id: mainPick
+                                                objectName: "mainPick"
+                                                label: "Main color"
+                                                sub: "the background"
+                                                hex: window.bar.mainColor || ""
+                                                fallback: window.base
+                                                swatches: window.barMainSwatches
+                                                onChosen: h => window.setUi("bar.mainColor", h)
+                                            }
+                                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
+                                            ColorPick {
+                                                id: accentPick
+                                                label: "Accent color"
+                                                sub: "active workspace, clock, dock highlights"
+                                                hex: window.bar.accentColor || ""
+                                                fallback: window.blue
+                                                swatches: window.barAccentSwatches
+                                                onChosen: h => window.setUi("bar.accentColor", h)
+                                            }
+                                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
+                                            SettingRow {
+                                                label: "Opacity"
+                                                sub: "100% is fully solid"
+                                                Stepper { value: window.bar.opacity === undefined ? 0.75 : window.bar.opacity; from: 0.3; to: 1; stepSize: 0.05; displayScale: 100; suffix: "%"; onMoved: v => window.setUi("bar.opacity", v) }
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Show in the bar"
+                                            icon: window.iBar
+                                            SettingRow { label: "Music player"; sub: "Only shows while something is playing"; Toggle { checked: window.bar.showMedia !== false; onToggled: on => window.setUi("bar.showMedia", on) } }
+                                            SettingRow { label: "Crypto ticker"; sub: "Next to the clock"; Toggle { checked: window.bar.showCrypto !== false; onToggled: on => window.setUi("bar.showCrypto", on) } }
+                                            SettingRow { label: "VPN button"; Toggle { checked: window.bar.showVpn !== false; onToggled: on => window.setUi("bar.showVpn", on) } }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Clock"
+                                            icon: window.iClock
+                                            tint: window.blue
+                                            SettingRow { label: "24-hour time"; sub: "14:30 instead of 2:30 PM"; Toggle { checked: window.bar.clock24h === true; onToggled: on => window.setUi("bar.clock24h", on) } }
+                                            SettingRow { label: "Show seconds"; Toggle { checked: window.bar.clockSeconds !== false; onToggled: on => window.setUi("bar.clockSeconds", on) } }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.preferredWidth: window.s(420)
+                                        Layout.maximumWidth: window.s(420)
+                                        Layout.fillWidth: false
+                                        Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(14)
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Position"
+                                            icon: window.iResize
+                                            tint: window.blue
+                                            SettingRow {
+                                                label: "Bar sits at the"
+                                                Segmented {
+                                                    options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
+                                                    current: window.bar.position || "top"
+                                                    tint: window.blue
+                                                    onPicked: k => window.setUi("bar.position", k)
+                                                }
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Dock"
+                                            icon: window.iApps
+                                            tint: window.mauve
+                                            subtitle: "Your most-used apps plus anything open. Click to open an app or jump to it, right-click for more. The grid button opens Search."
+                                            SettingRow { label: "Show the dock"; Toggle { checked: window.dockCfg.enabled !== false; onToggled: on => window.setUi("dock.enabled", on) } }
+                                            SettingRow {
+                                                label: "Show it"
+                                                sub: window.dockCfg.mode === "always" ? "Windows make room for it" : "Slides in when the mouse touches the edge"
+                                                Segmented {
+                                                    enabled: window.dockCfg.enabled !== false
+                                                    options: [{ key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
+                                                    current: window.dockCfg.mode || "hover"
+                                                    tint: window.mauve
+                                                    onPicked: k => window.setUi("dock.mode", k)
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: "Side"
+                                                Segmented {
+                                                    enabled: window.dockCfg.enabled !== false
+                                                    options: [{ key: "left", label: "Left" }, { key: "bottom", label: "Bottom" }, { key: "right", label: "Right" }]
+                                                    current: window.dockCfg.position || "bottom"
+                                                    tint: window.mauve
+                                                    onPicked: k => window.setUi("dock.position", k)
+                                                }
+                                            }
+                                            SettingRow { label: "Mark open apps"; sub: "A dot per window, a bar for the one in front"; Toggle { enabled: window.dockCfg.enabled !== false; checked: window.dockCfg.indicators !== false; onToggled: on => window.setUi("dock.indicators", on) } }
+                                            SettingRow { label: "Apps shown"; sub: "Most used first"; Stepper { enabled: window.dockCfg.enabled !== false; value: window.dockCfg.count || 6; from: 3; to: 12; onMoved: v => window.setUi("dock.count", v) } }
+                                            Text {
+                                                visible: window.dockCfg.enabled !== false && window.dockCfg.mode !== "always" && (window.dockCfg.position || "bottom") === "bottom" && window.bar.position === "bottom"
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "With the bar at the bottom too, the dock pops up when you hover just above the bar."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
+                                            }
+                                            Btn {
+                                                Layout.fillWidth: true
+                                                label: "Forget most-used apps"
+                                                confirm: true; confirmLabel: "Click again to forget"
+                                                onClicked: window.enqueue(["sakura", "dock", "forget", "all"], (code) => { if (code === 0) window.toast("The dock will learn your apps again"); })
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Workspaces"
+                                            icon: window.iGrid
+                                            tint: window.mauve
+                                            SettingRow { label: "How many"; sub: "Buttons on the left of your bar"; Stepper { value: window.ui.workspaceCount || 8; from: 1; to: 10; onMoved: v => window.setUi("workspaceCount", v) } }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Crypto in the bar"
+                                            icon: window.iChart
+                                            tint: window.peach
+                                            SettingRow {
+                                                label: "Coins shown"
+                                                sub: "The first ones in your watchlist"
+                                                Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                            }
+                                            Btn { Layout.fillWidth: true; label: "Pick which coins"; icon: window.iChart; tint: window.peach; onClicked: window.tab = window.pMarkets }
+                                        }
                                     }
                                 }
                             }
-                            Item { Layout.fillHeight: true }
                         }
 
                         // =====================================================

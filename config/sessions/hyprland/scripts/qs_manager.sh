@@ -153,6 +153,7 @@ handle_network_prep() {
 MAIN_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Main.qml"
 BAR_QML_PATH="$HOME/.config/hypr/scripts/quickshell/TopBar.qml"
 FLOATING_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Floating.qml"
+DOCK_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Dock.qml"
 
 if ! pgrep -f "quickshell.*Main\.qml" >/dev/null; then
     quickshell -p "$MAIN_QML_PATH" >/dev/null 2>&1 &
@@ -166,6 +167,11 @@ fi
 
 if ! pgrep -f "quickshell.*TopBar\.qml" >/dev/null; then
     quickshell -p "$BAR_QML_PATH" >/dev/null 2>&1 &
+    disown
+fi
+
+if ! pgrep -f "quickshell.*Dock\.qml" >/dev/null; then
+    quickshell -p "$DOCK_QML_PATH" >/dev/null 2>&1 &
     disown
 fi
 

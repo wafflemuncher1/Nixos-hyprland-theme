@@ -47,7 +47,8 @@ Variants {
             screen: modelData
 
             anchors {
-                top: true
+                top: !barWindow.barBottom
+                bottom: barWindow.barBottom
                 left: true
                 right: true
             }
@@ -66,12 +67,56 @@ Variants {
             property int barHeight: s(48)
 
             height: barHeight
-            margins { top: s(8); bottom: 0; left: s(4); right: s(4) }
+            margins { top: barWindow.barBottom ? 0 : s(8); bottom: barWindow.barBottom ? s(8) : 0; left: s(4); right: s(4) }
             exclusiveZone: barHeight 
             color: "transparent"
 
             MatugenColors {
+                id: theme
+            }
+
+            // ---- Bar colors (Sakura → Bar) ------------------------------
+            // "mainColor" repaints the bar's background and greys (text is
+            // picked automatically so it stays readable); "accentColor"
+            // replaces the highlight colors. Empty = follow the theme.
+            property string barPosition: "top"
+            property bool barBottom: barPosition === "bottom"
+            property string mainHex: ""
+            property string accentHex: ""
+            property real barAlpha: 0.75
+            readonly property bool hasMain: /^#[0-9a-fA-F]{6}$/.test(mainHex)
+            readonly property bool hasAccent: /^#[0-9a-fA-F]{6}$/.test(accentHex)
+            readonly property color mainC: hasMain ? mainHex : theme.base
+            readonly property color accentC: hasAccent ? accentHex : theme.blue
+            readonly property bool mainLight: (0.2126 * mainC.r + 0.7152 * mainC.g + 0.0722 * mainC.b) > 0.55
+            readonly property color ink: mainLight ? "#000000" : "#ffffff"
+            function mix(a, b, t) { return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1); }
+            function shade(t) { return mix(mainC, ink, t); }
+
+            QtObject {
                 id: mocha
+                readonly property color base:     barWindow.hasMain ? barWindow.mainC : theme.base
+                readonly property color mantle:   barWindow.hasMain ? Qt.darker(barWindow.mainC, 1.15) : theme.mantle
+                readonly property color crust:    barWindow.hasMain ? Qt.darker(barWindow.mainC, 1.35) : theme.crust
+                readonly property color text:     barWindow.hasMain ? barWindow.shade(0.88) : theme.text
+                readonly property color subtext1: barWindow.hasMain ? barWindow.shade(0.72) : theme.subtext1
+                readonly property color subtext0: barWindow.hasMain ? barWindow.shade(0.62) : theme.subtext0
+                readonly property color overlay2: barWindow.hasMain ? barWindow.shade(0.52) : theme.overlay2
+                readonly property color overlay1: barWindow.hasMain ? barWindow.shade(0.45) : theme.overlay1
+                readonly property color overlay0: barWindow.hasMain ? barWindow.shade(0.38) : theme.overlay0
+                readonly property color surface2: barWindow.hasMain ? barWindow.shade(0.24) : theme.surface2
+                readonly property color surface1: barWindow.hasMain ? barWindow.shade(0.17) : theme.surface1
+                readonly property color surface0: barWindow.hasMain ? barWindow.shade(0.10) : theme.surface0
+                readonly property color blue:     barWindow.hasAccent ? barWindow.accentC : theme.blue
+                readonly property color mauve:    barWindow.hasAccent ? barWindow.accentC : theme.mauve
+                readonly property color pink:     barWindow.hasAccent ? barWindow.accentC : theme.pink
+                readonly property color sapphire: barWindow.hasAccent ? Qt.lighter(barWindow.accentC, 1.15) : theme.sapphire
+                readonly property color teal:     theme.teal
+                readonly property color green:    theme.green
+                readonly property color red:      theme.red
+                readonly property color peach:    theme.peach
+                readonly property color yellow:   theme.yellow
+                readonly property color maroon:   theme.maroon
             }
 
             property bool showHelpIcon: true
@@ -180,6 +225,11 @@ Variants {
                                 barWindow.clock24h = bar.clock24h === true;
                                 barWindow.clockSeconds = bar.clockSeconds !== false;
                                 if (bar.coins !== undefined) barWindow.barCoinCount = Math.max(0, Math.min(6, Number(bar.coins) || 0));
+                                barWindow.barPosition = bar.position === "bottom" ? "bottom" : "top";
+                                barWindow.mainHex = typeof bar.mainColor === "string" ? bar.mainColor : "";
+                                barWindow.accentHex = typeof bar.accentColor === "string" ? bar.accentColor : "";
+                                let op = Number(bar.opacity);
+                                barWindow.barAlpha = (op >= 0.3 && op <= 1) ? op : 0.75;
 
                                 if (parsed.workspaceCount !== undefined && barWindow.workspaceCount !== parsed.workspaceCount) {
                                     barWindow.workspaceCount = parsed.workspaceCount;
@@ -622,7 +672,7 @@ Variants {
                     y: (parent.height - barWindow.barHeight) / 2
                     height: barWindow.barHeight
 
-                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                     radius: barWindow.s(14)
                     border.width: 1
                     border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.08)
@@ -778,7 +828,7 @@ Variants {
                 
                 Rectangle {
                     id: workspacesBox
-                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                     radius: barWindow.s(14); border.width: 1; border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.05)
                     height: barWindow.barHeight
                     y: (parent.height - barWindow.barHeight) / 2
@@ -912,7 +962,7 @@ Variants {
 
                 Rectangle {
                     id: mediaBox
-                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                    color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                     radius: barWindow.s(14); border.width: 1; border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.05)
                     y: (parent.height - barWindow.barHeight) / 2
                     height: barWindow.barHeight
@@ -1058,7 +1108,7 @@ Variants {
                     property bool isHovered: vpnMouse.containsMouse
                     property color stateColor: barWindow.vpnBusy ? mocha.yellow : (barWindow.vpnActive ? mocha.green : mocha.red)
 
-                    color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                    color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                     radius: barWindow.s(14); border.width: 1
                     border.color: barWindow.vpnActive ? Qt.rgba(mocha.green.r, mocha.green.g, mocha.green.b, isHovered ? 0.45 : 0.25) : Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, isHovered ? 0.15 : 0.05)
 
@@ -1145,7 +1195,7 @@ Variants {
                 Rectangle {
                     id: centerBox
                     property bool isHovered: centerMouse.containsMouse
-                    color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                    color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                     radius: barWindow.s(14); border.width: 1; border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, isHovered ? 0.15 : 0.05)
                     
                     y: (parent.height - barWindow.barHeight) / 2
@@ -1279,7 +1329,7 @@ Variants {
                         radius: barWindow.s(14)
                         border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.08)
                         border.width: 1
-                        color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                        color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                         
                         property real targetWidth: trayRepeater.count > 0 ? trayLayout.width + barWindow.s(24) : 0
                         width: targetWidth
@@ -1374,7 +1424,7 @@ Variants {
                         radius: barWindow.s(14)
                         border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, 0.08)
                         border.width: 1
-                        color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                        color: Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                         clip: true
                         
                         width: sysLayout.implicitWidth + barWindow.s(20)
@@ -1642,7 +1692,7 @@ Variants {
                         id: recButton
                         property bool isHovered: recMouse.containsMouse
                         
-                        color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, 0.75)
+                        color: isHovered ? Qt.rgba(mocha.surface1.r, mocha.surface1.g, mocha.surface1.b, 0.95) : Qt.rgba(mocha.base.r, mocha.base.g, mocha.base.b, barWindow.barAlpha)
                         radius: barWindow.s(14)
                         border.width: 1
                         border.color: Qt.rgba(mocha.text.r, mocha.text.g, mocha.text.b, isHovered ? 0.15 : 0.05)

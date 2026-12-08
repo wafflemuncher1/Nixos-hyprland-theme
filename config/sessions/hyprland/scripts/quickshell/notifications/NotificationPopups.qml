@@ -14,6 +14,7 @@ PanelWindow {
     // These properties are passed from Main.qml
     property var popupModel
     property real uiScale: 1.0
+    property bool barBottom: false   // bar at the bottom → no bar to clear at the top
 
     // Fetch the registry properties dynamically based on the current screen width and uiScale
     property var layoutConfig: Registry.getPopupLayout(Screen.width, popupWindow.uiScale)
@@ -27,7 +28,7 @@ PanelWindow {
     }
     
     margins {
-        top: popupWindow.layoutConfig.marginTop
+        top: popupWindow.barBottom ? popupWindow.layoutConfig.marginRight : popupWindow.layoutConfig.marginTop
         right: popupWindow.layoutConfig.marginRight
     }
 

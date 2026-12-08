@@ -106,7 +106,7 @@ Item {
         { t: "Profile", sub: "Your name and picture", page: "profile", w: "profile name avatar picture github email" },
         { t: "Appearance", sub: "Colors, blur, gaps, rounding, animations", page: "appearance", w: "appearance theme colors accent blur gaps rounding animations size scale look" },
         { t: "Change wallpaper", sub: "Pick a new wallpaper", page: "@wallpaper", w: "wallpaper background picture" },
-        { t: "Bar", sub: "Clock, workspaces, crypto ticker", page: "bar", w: "bar top bar clock 24 hour seconds workspaces media vpn ticker" },
+        { t: "Bar & Dock", sub: "Bar colors and position, dock, clock", page: "bar", w: "bar top bar bottom position color colour picker main accent secondary opacity clock 24 hour seconds workspaces media vpn ticker dock taskbar apps most used hover" },
         { t: "Keyboard shortcuts", sub: "Change or add shortcuts", page: "keyboard", w: "shortcuts keybinds hotkeys keys bind" },
         { t: "Keyboard layout", sub: "Languages and switching", page: "keyboard", w: "keyboard layout language typing repeat" },
         { t: "Mouse & touchpad", sub: "Speed, scrolling, tap to click", page: "keyboard", w: "mouse touchpad trackpad pointer speed scroll natural tap click" },
@@ -222,6 +222,7 @@ Item {
     function rememberApp(id) {
         let r = [id].concat(recent.filter(x => x !== id)).slice(0, 8);
         Quickshell.execDetached(["bash", "-c", "mkdir -p ~/.cache/sakura && printf '%s' \"$1\" > ~/.cache/sakura/recent-apps.json", "_", JSON.stringify(r)]);
+        Quickshell.execDetached(["sakura", "dock", "used", id]);   // feeds the dock's "most used"
     }
     function copy(t) {
         if (t === "") return;
