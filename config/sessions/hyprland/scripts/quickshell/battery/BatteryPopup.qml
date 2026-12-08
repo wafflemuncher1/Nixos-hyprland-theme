@@ -1,3 +1,8 @@
+// ╔══════════════════════════════════════════════════════════════════╗
+// ║  Battery center (Super+T, or the battery in the bar)             ║
+// ║  Left: notifications, grouped by app, with Do Not Disturb and    ║
+// ║  per-app mute. Right: battery, power mode, sound, brightness.    ║
+// ╚══════════════════════════════════════════════════════════════════╝
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -8,1475 +13,629 @@ import "../"
 
 Item {
     id: window
+    focus: true
 
-    // --- RECEIVE THE DBUS LIST FROM MAIN.QML ---
-    property var notifModel
+    property var notifModel        // the notification history from Main.qml
+    property string widgetArg: ""
+    property string activeMode: ""
 
-    // --- Responsive Scaling Logic ---
-    Scaler {
-        id: scaler
-        // Uses the physical screen width so the popup scales synchronously with the TopBar
-        currentWidth: Screen.width
-    }
-    
-    // Helper function scoped to the root Item for easy access in deeply nested elements and Canvases
-    function s(val) { 
-        return scaler.s(val); 
-    }
+    Scaler { id: scaler; currentWidth: Screen.width }
+    function s(val) { return scaler.s(val); }
+    function ic(cp) { return String.fromCodePoint(cp); }
+    function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a); }
+    function closeMe() { Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh close"]); }
+    Keys.onEscapePressed: closeMe()
 
-    // -------------------------------------------------------------------------
-    // COLORS (Dynamic Matugen Palette)
-    // -------------------------------------------------------------------------
     MatugenColors { id: _theme }
     readonly property color base: _theme.base
     readonly property color mantle: _theme.mantle
     readonly property color crust: _theme.crust
     readonly property color text: _theme.text
     readonly property color subtext0: _theme.subtext0
+    readonly property color subtext1: _theme.subtext1
     readonly property color overlay0: _theme.overlay0
     readonly property color overlay1: _theme.overlay1
     readonly property color surface0: _theme.surface0
     readonly property color surface1: _theme.surface1
     readonly property color surface2: _theme.surface2
-    
-    readonly property color mauve: _theme.mauve
     readonly property color pink: _theme.pink
-    readonly property color red: _theme.red
-    readonly property color maroon: _theme.maroon
+    readonly property color mauve: _theme.mauve
     readonly property color peach: _theme.peach
     readonly property color yellow: _theme.yellow
     readonly property color green: _theme.green
+    readonly property color red: _theme.red
     readonly property color teal: _theme.teal
-    readonly property color sapphire: _theme.sapphire
     readonly property color blue: _theme.blue
 
-    // -------------------------------------------------------------------------
-    // STATE & POLLING
-    // -------------------------------------------------------------------------
-    property int batCapacity: 0
-    property string batStatus: "Unknown"
-    property string powerProfile: "balanced"
-    
-    property int upHours: 0
-    property int upMins: 0
+    readonly property string iBell:     ic(0xF009A)
+    readonly property string iBellOff:  ic(0xF009B)
+    readonly property string iMoon:     ic(0xF0594)
+    readonly property string iClose:    ic(0xF0156)
+    readonly property string iTrash:    ic(0xF0A7A)
+    readonly property string iDown:     ic(0xF0140)
+    readonly property string iUp:       ic(0xF0143)
+    readonly property string iVol:      ic(0xF057E)
+    readonly property string iVolOff:   ic(0xF0581)
+    readonly property string iMic:      ic(0xF036C)
+    readonly property string iMicOff:   ic(0xF036D)
+    readonly property string iSun:      ic(0xF00DF)
+    readonly property string iBolt:     ic(0xF140B)
+    readonly property string iLeaf:     ic(0xF032A)
+    readonly property string iRocket:   ic(0xF14DE)
+    readonly property string iScale:    ic(0xF05D1)
+    readonly property string iGear:     ic(0xF0493)
+    readonly property string iSpeaker:  ic(0xF04C3)
+    readonly property string iHead:     ic(0xF02CB)
+    readonly property string iCheck:    ic(0xF012C)
+    readonly property string iSparkle:  ic(0xF024A)
 
-    property real sysVolume: 0
-    property bool sysMuted: false
-    property real sysBrightness: 0
-    
-    property string currentUserName: ""
-    
-    property bool dndEnabled: false
+    // ---------------------------------------------------------------- live data
+    property var st: ({ battery: null, volume: { level: 0, muted: false }, mic: { level: 0, muted: false, present: false },
+                        sinks: [], brightness: -1, profile: "", profiles: [], uptime: 0 })
+    property bool dnd: false
+    property int dndUntil: 0
+    property var muted: []
+    property real now: Date.now()
 
-    // State object for collapsible notification groups
-    property var collapsedGroups: ({})
-
-    function toggleGroup(groupName) {
-        let temp = Object.assign({}, collapsedGroups);
-        temp[groupName] = !temp[groupName];
-        collapsedGroups = temp;
-    }
-
-    function isCollapsed(groupName) {
-        return collapsedGroups[groupName] === true;
-    }
-
-    // Anti-Jitter Sync States
-    property bool isDraggingVol: false
-    property bool isDraggingBri: false
-
-    Timer { id: volSyncDelay; interval: 800; onTriggered: window.isDraggingVol = false; triggeredOnStart: true; }
-    Timer { id: briSyncDelay; interval: 800; onTriggered: window.isDraggingBri = false; triggeredOnStart: true; }
-
-    readonly property bool isCharging: batStatus === "Charging"
-
-    // Unified hue for Battery
-    readonly property color batColorStart: {
-        if (isCharging) return window.green;
-        if (batCapacity >= 70) return window.blue;
-        if (batCapacity >= 30) return window.yellow;
-        return window.red;
-    }
-    readonly property color batColorEnd: Qt.lighter(batColorStart, 1.15)
-
-    // Unified hue for Performance Profile
-    readonly property color profileStart: {
-        if (powerProfile === "performance") return window.red;
-        if (powerProfile === "power-saver") return window.green;
-        return window.blue;
-    }
-    readonly property color profileEnd: Qt.lighter(profileStart, 1.15)
-
-    // Ambient Blobs - Based strictly on aesthetic pairs derived from battery state
-    readonly property color ambientPrimary: window.batColorStart
-    readonly property color ambientSecondary: {
-        if (isCharging) return window.sapphire;
-        if (batCapacity >= 70) return window.mauve;
-        if (batCapacity >= 30) return window.peach;
-        return window.maroon; 
-    }
-
-    property real animCapacity: 0
-    Behavior on animCapacity { NumberAnimation { duration: 1200; easing.type: Easing.OutQuint } }
-    
-    onAnimCapacityChanged: batCanvas.requestPaint()
-    onBatColorStartChanged: batCanvas.requestPaint()
-
-    // --- INIT DND STATE FROM CACHE ---
     Process {
-        id: dndInit
-        running: true
-        command: ["bash", "-c", "mkdir -p ~/.cache && cat ~/.cache/qs_dnd 2>/dev/null || echo '0'"]
+        id: poller
+        command: ["bash", Quickshell.env("HOME") + "/.config/hypr/scripts/quickshell/battery/status.sh"]
+        stdout: StdioCollector { onStreamFinished: { try { window.st = JSON.parse(this.text); } catch (e) {} } }
+    }
+    Process {
+        id: dndReader
+        command: ["bash", "-c", "cat ~/.cache/qs_dnd 2>/dev/null || echo 0"]
         stdout: StdioCollector {
             onStreamFinished: {
-                window.dndEnabled = (this.text.trim() === "1");
+                let p = this.text.trim().split(/\s+/);
+                window.dndUntil = Number(p[1] || 0);
+                window.dnd = p[0] === "1" && (window.dndUntil === 0 || Date.now() / 1000 < window.dndUntil);
             }
         }
     }
-
-    Process {
-        id: userPoller
-        command: ["bash", "-c", "echo $USER"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                window.currentUserName = this.text.trim();
-            }
-        }
-    }
-
-    Process {
-        id: sysPoller
-        command: ["bash", "-c", 
-            "cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n1 || echo '0'; " +
-            "cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -n1 || echo 'Unknown'; " +
-            "powerprofilesctl get 2>/dev/null || echo 'balanced'; " +
-            "awk '{print int($1/3600)\"h \"int(($1%3600)/60)\"m\"}' /proc/uptime 2>/dev/null || echo '0h 0m'; " +
-            "wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{print int($2*100), ($3==\"[MUTED]\"?\"off\":\"on\")}' || echo '0 on'; " +
-            "brightnessctl -m 2>/dev/null | awk -F, '{print substr($4, 1, length($4)-1)}' || echo '0'"
-        ]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = this.text.trim().split("\n");
-                if (lines.length >= 6) {
-                    if (window.batCapacity !== parseInt(lines[0])) {
-                        window.batCapacity = parseInt(lines[0]);
-                        window.animCapacity = window.batCapacity;
-                    }
-                    window.batStatus = lines[1];
-                    window.powerProfile = lines[2];
-                    
-                    let upParts = lines[3].split("h ");
-                    if (upParts.length === 2) {
-                        window.upHours = parseInt(upParts[0]) || 0;
-                        window.upMins = parseInt(upParts[1].replace("m", "")) || 0;
-                    }
-
-                    if (!window.isDraggingVol) {
-                        let volParts = (lines[4] || "0 on").trim().split(" ");
-                        window.sysVolume = parseInt(volParts[0]) || 0;
-                        window.sysMuted = (volParts[1] === "off");
-                    }
-                    
-                    if (!window.isDraggingBri) {
-                        window.sysBrightness = parseInt(lines[5]) || 0;
-                    }
-                }
-            }
-        }
+    FileView {
+        id: prefs
+        path: Quickshell.env("HOME") + "/.config/sakura/notify.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { window.muted = JSON.parse(text()).muted || []; } catch (e) { window.muted = []; } }
     }
     Timer {
-        interval: 1500; running: true; repeat: true; triggeredOnStart: true;
-        onTriggered: sysPoller.running = true
+        interval: 2000; running: window.visible; repeat: true; triggeredOnStart: true
+        onTriggered: { poller.running = true; dndReader.running = true; window.now = Date.now(); }
     }
 
-    property real globalOrbitAngle: 0
-    NumberAnimation on globalOrbitAngle {
-        from: 0; to: Math.PI * 2; duration: 90000; loops: Animation.Infinite; running: true
+    // ---------------------------------------------------------------- notifications
+    property int rev: 0
+    Connections { target: window.notifModel; function onCountChanged() { window.rev++; } }
+    property string filterApp: ""
+    property var expandedGroups: ({})
+    property int openCard: -1
+
+    // groups: [{app, icon, items: [{i, summary, body, time, notif}]}], newest app first.
+    // Rebuilt once per change (not a live binding, which would loop on the model).
+    property var groups: []
+    property int total: 0
+    onRevChanged: Qt.callLater(rebuild)
+    onNotifModelChanged: Qt.callLater(rebuild)
+    Component.onCompleted: Qt.callLater(rebuild)
+    function rebuild() {
+        let m = notifModel, map = {}, order = [];
+        if (!m) { groups = []; total = 0; return; }
+        for (let i = 0; i < m.count; i++) {
+            let n = m.get(i);
+            if (!map[n.appName]) { map[n.appName] = { app: n.appName, icon: n.iconPath, items: [] }; order.push(n.appName); }
+            map[n.appName].items.push({ i: i, summary: n.summary, body: n.body, time: n.time || 0, notif: n.notif || null });
+        }
+        groups = order.map(a => map[a]);
+        total = m.count;
+    }
+    readonly property var shownGroups: filterApp === "" ? groups : groups.filter(g => g.app === filterApp)
+
+    function ago(t) {
+        if (!t) return "";
+        let sec = Math.max(0, (now - t) / 1000);
+        if (sec < 60) return "now";
+        if (sec < 3600) return Math.floor(sec / 60) + "m";
+        if (sec < 86400) return Math.floor(sec / 3600) + "h";
+        return Math.floor(sec / 86400) + "d";
+    }
+    function iconSrc(p) {
+        if (!p) return "";
+        if (p.startsWith("file://")) return p;
+        if (p.startsWith("/")) return "file://" + p;
+        return "image://icon/" + p;
+    }
+    function dismissAt(i) {
+        let n = notifModel.get(i);
+        if (n && n.notif && n.notif.dismiss) { try { n.notif.dismiss(); } catch (e) {} }
+        notifModel.remove(i);
+        openCard = -1;
+    }
+    function clearApp(app) {
+        for (let i = notifModel.count - 1; i >= 0; i--) if (notifModel.get(i).appName === app) dismissAt(i);
+        if (filterApp === app) filterApp = "";
+    }
+    function clearAll() {
+        for (let i = notifModel.count - 1; i >= 0; i--) dismissAt(i);
+        filterApp = "";
+    }
+    function toggleMute(app) {
+        let m = muted.indexOf(app) === -1 ? muted.concat([app]) : muted.filter(x => x !== app);
+        muted = m;
+        Quickshell.execDetached(["bash", "-c", "mkdir -p ~/.config/sakura && printf '%s' \"$1\" > ~/.config/sakura/notify.json", "_", JSON.stringify({ muted: m })]);
+    }
+    function setDnd(mode) {   // "off" | "on" | "hour"
+        let v = mode === "off" ? "0" : (mode === "on" ? "1" : "1 " + Math.floor(Date.now() / 1000 + 3600));
+        dnd = mode !== "off"; dndUntil = mode === "hour" ? Math.floor(Date.now() / 1000 + 3600) : 0;
+        Quickshell.execDetached(["bash", "-c", "mkdir -p ~/.cache && echo \"$1\" > ~/.cache/qs_dnd", "_", v]);
     }
 
-    // --- ENHANCED STARTUP ANIMATION STATES ---
-    property real introMain: 0
-    property real introTop: 0
-    property real introNotifs: 0
-    property real introCore: 0
-    property real introSliders: 0
-    property real introActions: 0
-    property real introProfiles: 0
+    // ---------------------------------------------------------------- controls
+    function sh(cmd) { Quickshell.execDetached(["bash", "-c", cmd]); }
+    function setVolume(v) { sh("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ " + (v / 100).toFixed(2)); }
+    function setMic(v) { sh("wpctl set-volume @DEFAULT_AUDIO_SOURCE@ " + (v / 100).toFixed(2)); }
+    function setBright(v) { sh("brightnessctl -q set " + Math.max(1, Math.round(v)) + "%"); }
 
-    ParallelAnimation {
-        running: true
-
-        // Base window fades, scales, and lifts
-        NumberAnimation { target: window; property: "introMain"; from: 0; to: 1.0; duration: 800; easing.type: Easing.OutQuart }
-
-        // Top bar drops in
-        SequentialAnimation {
-            PauseAnimation { duration: 100 }
-            NumberAnimation { target: window; property: "introTop"; from: 0; to: 1.0; duration: 800; easing.type: Easing.OutBack; easing.overshoot: 1.0 }
-        }
-
-        // Notification List cascades in smoothly
-        SequentialAnimation {
-            PauseAnimation { duration: 150 }
-            NumberAnimation { target: window; property: "introNotifs"; from: 0; to: 1.0; duration: 850; easing.type: Easing.OutQuart }
-        }
-
-        // Central core pops out and breathes
-        SequentialAnimation {
-            PauseAnimation { duration: 250 }
-            NumberAnimation { target: window; property: "introCore"; from: 0; to: 1.0; duration: 900; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-        }
-
-        // Hardware sliders slide up
-        SequentialAnimation {
-            PauseAnimation { duration: 350 }
-            NumberAnimation { target: window; property: "introSliders"; from: 0; to: 1.0; duration: 800; easing.type: Easing.OutQuart }
-        }
-
-        // Actions waterfall
-        SequentialAnimation {
-            PauseAnimation { duration: 450 }
-            NumberAnimation { target: window; property: "introActions"; from: 0; to: 1.0; duration: 800; easing.type: Easing.OutExpo }
-        }
-
-        // Power profiles finish the wave
-        SequentialAnimation {
-            PauseAnimation { duration: 550 }
-            NumberAnimation { target: window; property: "introProfiles"; from: 0; to: 1.0; duration: 850; easing.type: Easing.OutBack; easing.overshoot: 0.8 }
-        }
-    }
-
-    ParallelAnimation {
-        id: exitAnim
-        NumberAnimation { target: window; property: "introMain"; to: 0; duration: 400; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introTop"; to: 0; duration: 300; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introNotifs"; to: 0; duration: 300; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introCore"; to: 0; duration: 350; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introSliders"; to: 0; duration: 250; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introActions"; to: 0; duration: 200; easing.type: Easing.InQuart }
-        NumberAnimation { target: window; property: "introProfiles"; to: 0; duration: 150; easing.type: Easing.InQuart }
-    }
-
-    // Helper: Safely clear an entire group of notifications by AppName
-    function clearGroup(appName) {
-        if (!notifModel) return;
-        for (let i = notifModel.count - 1; i >= 0; i--) {
-            if (notifModel.get(i).appName === appName) {
-                notifModel.remove(i);
-            }
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // UI LAYOUT
-    // -------------------------------------------------------------------------
-    Item {
-        anchors.fill: parent
-        scale: 0.92 + (0.08 * introMain)
-        opacity: introMain
-        transform: Translate { y: window.s(15) * (1 - introMain) }
-
-        // Unified Outer Background
+    component Slider: Item {
+        id: sl
+        property real value: 0
+        property real to: 100
+        property color tint: window.pink
+        property real local: value
+        property bool dragging: false
+        signal moved(real v)
+        implicitHeight: window.s(26)
+        Layout.fillWidth: true
+        onValueChanged: if (!dragging) local = value
         Rectangle {
+            id: track
+            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            height: window.s(8); radius: height / 2
+            color: window.alpha(window.surface2, 0.6)
+            Rectangle { width: Math.max(height, track.width * Math.min(1, sl.local / sl.to)); height: parent.height; radius: height / 2; color: sl.tint }
+        }
+        Rectangle {
+            width: window.s(18); height: width; radius: width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            x: track.width * Math.min(1, sl.local / sl.to) - width / 2
+            color: window.text; border.width: window.s(3); border.color: sl.tint
+            scale: slMa.pressed ? 1.15 : 1
+            Behavior on scale { NumberAnimation { duration: 120 } }
+        }
+        Timer { id: throttle; interval: 70; onTriggered: sl.moved(Math.round(sl.local)) }
+        MouseArea {
+            id: slMa
+            anchors.fill: parent; anchors.margins: -window.s(6)
+            cursorShape: Qt.PointingHandCursor
+            function at(x) { return Math.max(0, Math.min(sl.to, (x - window.s(6)) / track.width * sl.to)); }
+            onPressed: (e) => { sl.dragging = true; sl.local = at(e.x); throttle.restart(); }
+            onPositionChanged: (e) => { if (pressed) { sl.local = at(e.x); if (!throttle.running) throttle.start(); } }
+            onReleased: { sl.moved(Math.round(sl.local)); dragTail.restart(); }
+            onWheel: (w) => { sl.local = Math.max(0, Math.min(sl.to, sl.local + (w.angleDelta.y > 0 ? 5 : -5))); sl.moved(Math.round(sl.local)); }
+        }
+        Timer { id: dragTail; interval: 1500; onTriggered: sl.dragging = false }
+    }
+
+    component Card: Rectangle {
+        default property alias content: inner.data
+        radius: window.s(18)
+        color: window.alpha(window.surface0, 0.45)
+        border.width: 1; border.color: window.alpha(window.text, 0.06)
+        implicitHeight: inner.implicitHeight + window.s(28)
+        Layout.fillWidth: true
+        ColumnLayout { id: inner; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: window.s(14); spacing: window.s(10) }
+    }
+
+    component RoundBtn: Rectangle {
+        id: rb
+        property string glyph: ""
+        property bool on: false
+        property color tint: window.pink
+        signal clicked()
+        implicitWidth: window.s(34); implicitHeight: window.s(34); radius: window.s(11)
+        color: rb.on ? window.alpha(rb.tint, 0.25) : (rbMa.containsMouse ? window.alpha(window.surface2, 0.6) : window.alpha(window.surface1, 0.55))
+        Text { anchors.centerIn: parent; text: rb.glyph; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(17); color: rb.on ? rb.tint : window.subtext1 }
+        MouseArea { id: rbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rb.clicked() }
+    }
+
+    // ---------------------------------------------------------------- battery helpers
+    readonly property var bat: st.battery
+    readonly property bool charging: bat !== null && bat.status === "Charging"
+    readonly property color batColor: !bat ? window.overlay1 : (charging ? window.green : (bat.percent <= 15 ? window.red : (bat.percent <= 35 ? window.peach : window.pink)))
+    function hm(min) { if (min === null || min === undefined) return ""; let h = Math.floor(min / 60), m = min % 60; return h > 0 ? h + "h " + m + "m" : m + "m"; }
+    readonly property string batLine: {
+        if (!bat) return "No battery";
+        if (bat.status === "Full" || (bat.status === "Not charging" && bat.percent >= bat.limit - 2)) return "Full" + (bat.limit < 100 ? " · held at " + bat.limit + "%" : "");
+        if (charging) return bat.minutes !== null ? "Charging · full in " + hm(bat.minutes) : "Charging";
+        if (bat.status === "Discharging") return bat.minutes !== null ? hm(bat.minutes) + " left" : "On battery";
+        return "Plugged in";
+    }
+
+    // ---------------------------------------------------------------- UI
+    Rectangle {
+        anchors.fill: parent
+        radius: window.s(26)
+        color: window.alpha(window.base, 0.96)
+        border.width: 1; border.color: window.alpha(window.pink, 0.2)
+        clip: true
+
+        RowLayout {
             anchors.fill: parent
-            radius: window.s(20)
-            color: window.base
-            border.color: window.surface0 
-            border.width: 1
-            clip: true
+            anchors.margins: window.s(18)
+            spacing: window.s(16)
 
-            // Rotating Background Blobs - Spanning across the whole widget natively
-            Rectangle {
-                width: parent.width * 0.8; height: width; radius: width / 2
-                x: (parent.width / 2 - width / 2) + Math.cos(window.globalOrbitAngle * 2) * window.s(150)
-                y: (parent.height / 2 - height / 2) + Math.sin(window.globalOrbitAngle * 2) * window.s(100)
-                opacity: 0.08
-                color: window.ambientPrimary
-                Behavior on color { ColorAnimation { duration: 1000 } }
-            }
-            
-            Rectangle {
-                width: parent.width * 0.9; height: width; radius: width / 2
-                x: (parent.width / 2 - width / 2) + Math.sin(window.globalOrbitAngle * 1.5) * window.s(-150)
-                y: (parent.height / 2 - height / 2) + Math.cos(window.globalOrbitAngle * 1.5) * window.s(-100)
-                opacity: 0.06
-                color: window.ambientSecondary
-                Behavior on color { ColorAnimation { duration: 1000 } }
-            }
+            // ============================ notifications
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: window.s(10)
 
-            RowLayout {
-                anchors.fill: parent
-                spacing: window.s(15) // Seamless separation instead of a line
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: window.s(10)
+                    Text { text: window.dnd ? window.iBellOff : window.iBell; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(22); color: window.pink }
+                    Text { text: "Notifications"; font.family: "JetBrains Mono"; font.pixelSize: window.s(18); font.weight: Font.Black; color: window.text }
+                    Rectangle {
+                        visible: window.total > 0
+                        implicitWidth: cntT.implicitWidth + window.s(14); implicitHeight: window.s(22); radius: height / 2
+                        color: window.alpha(window.pink, 0.2)
+                        Text { id: cntT; anchors.centerIn: parent; text: window.total; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Rectangle {
+                        visible: window.total > 0
+                        implicitWidth: clrRow.implicitWidth + window.s(18); implicitHeight: window.s(32); radius: window.s(10)
+                        color: clrMa.containsMouse ? window.alpha(window.red, 0.2) : window.alpha(window.surface1, 0.5)
+                        Row { id: clrRow; anchors.centerIn: parent; spacing: window.s(6)
+                              Text { text: window.iTrash; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: clrMa.containsMouse ? window.red : window.subtext1; anchors.verticalCenter: parent.verticalCenter }
+                              Text { text: "Clear all"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: clrMa.containsMouse ? window.red : window.subtext1; anchors.verticalCenter: parent.verticalCenter } }
+                        MouseArea { id: clrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.clearAll() }
+                    }
+                }
 
-                // ==========================================
-                // LEFT SIDE: NOTIFICATION CENTER
-                // ==========================================
+                // Do Not Disturb
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: window.s(50)
+                    radius: window.s(14)
+                    color: window.dnd ? window.alpha(window.mauve, 0.16) : window.alpha(window.surface0, 0.45)
+                    border.width: 1; border.color: window.dnd ? window.alpha(window.mauve, 0.4) : window.alpha(window.text, 0.06)
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(8)
+                        spacing: window.s(10)
+                        Text { text: window.iMoon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.dnd ? window.mauve : window.overlay1 }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 0
+                            Text { text: "Do Not Disturb"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                            Text {
+                                text: !window.dnd ? "Popups are on" : (window.dndUntil > 0 ? "Quiet until " + Qt.formatTime(new Date(window.dndUntil * 1000), "h:mm AP") : "Quiet until you turn it off")
+                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0
+                            }
+                        }
+                        Repeater {
+                            model: [{ k: "off", l: "Off" }, { k: "hour", l: "1 hour" }, { k: "on", l: "On" }]
+                            delegate: Rectangle {
+                                id: dm
+                                required property var modelData
+                                readonly property bool sel: modelData.k === "off" ? !window.dnd : (modelData.k === "hour" ? window.dnd && window.dndUntil > 0 : window.dnd && window.dndUntil === 0)
+                                implicitWidth: dmT.implicitWidth + window.s(18); implicitHeight: window.s(30); radius: window.s(9)
+                                color: dm.sel ? window.mauve : (dmMa.containsMouse ? window.alpha(window.mauve, 0.2) : "transparent")
+                                Text { id: dmT; anchors.centerIn: parent; text: dm.modelData.l; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: dm.sel ? window.crust : window.subtext1 }
+                                MouseArea { id: dmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setDnd(dm.modelData.k) }
+                            }
+                        }
+                    }
+                }
+
+                // filter by app
+                Flow {
+                    visible: window.groups.length > 1
+                    Layout.fillWidth: true
+                    spacing: window.s(6)
+                    Repeater {
+                        model: [{ app: "", n: window.total }].concat(window.groups.slice(0, 6).map(g => ({ app: g.app, n: g.items.length })))
+                        delegate: Rectangle {
+                            id: fc
+                            required property var modelData
+                            readonly property bool sel: window.filterApp === modelData.app
+                            height: window.s(28); width: fcT.implicitWidth + window.s(20); radius: height / 2
+                            color: fc.sel ? window.pink : (fcMa.containsMouse ? window.alpha(window.pink, 0.18) : window.alpha(window.surface1, 0.5))
+                            Text { id: fcT; anchors.centerIn: parent; text: (fc.modelData.app === "" ? "All" : fc.modelData.app) + "  " + fc.modelData.n
+                                   font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: fc.sel ? window.crust : window.text }
+                            MouseArea { id: fcMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.filterApp = fc.modelData.app }
+                        }
+                    }
+                }
+
+                // the list
                 Item {
-                    Layout.preferredWidth: window.s(320)
+                    Layout.fillWidth: true
                     Layout.fillHeight: true
 
                     ColumnLayout {
+                        anchors.centerIn: parent
+                        visible: window.total === 0
+                        spacing: window.s(8)
+                        Image {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: window.s(150); Layout.preferredHeight: window.s(80)
+                            source: "../sakura/assets/sakura-logo.svg"
+                            sourceSize.width: width * 2; sourceSize.height: height * 2
+                            fillMode: Image.PreserveAspectFit; opacity: 0.55
+                        }
+                        Text { Layout.alignment: Qt.AlignHCenter; text: "You're all caught up"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                        Text { Layout.alignment: Qt.AlignHCenter; text: "New notifications will land here."; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
+                    }
+
+                    Flickable {
+                        id: nFlick
                         anchors.fill: parent
-                        anchors.margins: window.s(20)
-                        spacing: window.s(15)
+                        visible: window.total > 0
+                        contentWidth: width
+                        contentHeight: nCol.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                        // --- Notification Header & DND Toggle ---
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: window.s(38)
+                        ColumnLayout {
+                            id: nCol
+                            width: nFlick.width - window.s(6)
                             spacing: window.s(12)
-                            
-                            transform: Translate { y: window.s(-20) * (1.0 - introTop) }
-                            opacity: introTop
 
-                            Text {
-                                text: "Notifications"
-                                font.family: "JetBrains Mono"
-                                font.weight: Font.Black
-                                font.pixelSize: window.s(18)
-                                color: window.text
-                            }
-
-                            Item { Layout.fillWidth: true } // Spacer
-
-                            // DND Toggle Button
-                            Rectangle {
-                                Layout.preferredWidth: dndMa.containsMouse ? window.s(38) + dndText.implicitWidth + window.s(8) : window.s(38)
-                                Layout.preferredHeight: window.s(38)
-                                radius: window.s(12)
-                                color: window.dndEnabled ? Qt.alpha(window.red, 0.15) : (dndMa.containsMouse ? window.surface1 : "transparent")
-                                border.color: window.dndEnabled ? window.red : (dndMa.containsMouse ? window.surface2 : "transparent")
-                                border.width: 1
-                                clip: true
-
-                                Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                                Behavior on color { ColorAnimation { duration: 150 } }
-                                Behavior on border.color { ColorAnimation { duration: 150 } }
-
-                                Row {
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: window.s(10)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: window.s(8)
-
-                                    Text {
-                                        id: dndText
-                                        text: window.dndEnabled ? "Silent" : "Mute"
-                                        font.family: "JetBrains Mono"
-                                        font.weight: Font.Bold
-                                        font.pixelSize: window.s(13)
-                                        color: window.dndEnabled ? window.red : window.text
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        opacity: dndMa.containsMouse ? 1.0 : 0.0
-                                        Behavior on opacity { NumberAnimation { duration: 250 } }
-                                    }
-
-                                    Text {
-                                        font.family: "Iosevka Nerd Font"
-                                        font.pixelSize: window.s(18)
-                                        color: window.dndEnabled ? window.red : (dndMa.containsMouse ? window.text : window.overlay0)
-                                        text: window.dndEnabled ? "󰂛" : "󰂚"
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Behavior on color { ColorAnimation { duration: 150 } }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: dndMa
-                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        window.dndEnabled = !window.dndEnabled;
-                                        Quickshell.execDetached(["sh", "-c", "mkdir -p ~/.cache && echo '" + (window.dndEnabled ? "1" : "0") + "' > ~/.cache/qs_dnd"]);
-                                    }
-                                }
-                            }
-                        }
-
-                        // --- Zero State ---
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            font.family: "JetBrains Mono"
-                            font.weight: Font.Medium
-                            font.pixelSize: window.s(14)
-                            color: window.overlay0
-                            text: "You're all caught up."
-                            visible: !notifModel || notifModel.count === 0
-                            opacity: introNotifs
-                        }
-
-                        // --- Notification List ---
-                        ListView {
-                            id: notifList
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            model: window.notifModel
-                            spacing: window.s(8)
-                            clip: true
-                            
-                            opacity: introNotifs
-                            transform: Translate { y: window.s(20) * (1 - introNotifs) }
-
-                            ScrollBar.vertical: ScrollBar {
-                                active: notifList.moving || notifList.movingVertically
-                                width: window.s(4)
-                                policy: ScrollBar.AsNeeded
-                                contentItem: Rectangle { implicitWidth: window.s(4); radius: window.s(2); color: window.surface2 }
-                            }
-
-                            // Fluid Animations
-                            add: Transition {
-                                ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 400; easing.type: Easing.OutQuint }
-                                    NumberAnimation { property: "x"; from: window.s(-40); to: 0; duration: 500; easing.type: Easing.OutExpo }
-                                    NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 500; easing.type: Easing.OutBack }
-                                }
-                            }
-                            remove: Transition {
-                                ParallelAnimation {
-                                    NumberAnimation { property: "opacity"; to: 0.0; duration: 300; easing.type: Easing.OutQuint }
-                                    NumberAnimation { property: "scale"; to: 0.9; duration: 300; easing.type: Easing.OutQuint }
-                                }
-                            }
-                            displaced: Transition {
-                                NumberAnimation { properties: "y"; duration: 400; easing.type: Easing.OutExpo }
-                            }
-
-                            // --- Grouping Configuration ---
-                            section.property: "appName"
-                            section.criteria: ViewSection.FullString
-                            section.delegate: Item {
-                                width: ListView.view.width
-                                height: window.s(46)
-                                
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.topMargin: window.s(10)
-                                    anchors.bottomMargin: window.s(4)
-                                    color: headerMa.containsMouse ? window.surface1 : "transparent"
-                                    radius: window.s(8)
-                                    Behavior on color { ColorAnimation { duration: 150 } }
+                            Repeater {
+                                model: window.shownGroups
+                                delegate: ColumnLayout {
+                                    id: grp
+                                    required property var modelData
+                                    readonly property bool isMuted: window.muted.indexOf(modelData.app) !== -1
+                                    readonly property bool expanded: window.expandedGroups[modelData.app] === true
+                                    readonly property int limit: grp.expanded ? 50 : 3
+                                    Layout.fillWidth: true
+                                    spacing: window.s(6)
 
                                     RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: window.s(6)
-                                        anchors.rightMargin: window.s(6)
+                                        Layout.fillWidth: true
                                         spacing: window.s(8)
-
-                                        // Clickable Area for Collapse Toggle
-                                        MouseArea {
-                                            id: headerMa
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: window.toggleGroup(section)
-
-                                            RowLayout {
-                                                anchors.fill: parent
-                                                spacing: window.s(8)
-                                                
-                                                Text {
-                                                    font.family: "Iosevka Nerd Font"
-                                                    font.pixelSize: window.s(14)
-                                                    color: window.mauve
-                                                    text: window.isCollapsed(section) ? "󰅂" : "󰅀"
-                                                    Behavior on rotation { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
-                                                }
-
-                                                Text {
-                                                    text: section.toUpperCase()
-                                                    font.family: "JetBrains Mono"
-                                                    font.weight: Font.Black
-                                                    font.pixelSize: window.s(11)
-                                                    color: window.text
-                                                    Layout.fillWidth: true
-                                                    verticalAlignment: Text.AlignVCenter
-                                                }
-                                            }
+                                        Item {
+                                            Layout.preferredWidth: window.s(22); Layout.preferredHeight: window.s(22)
+                                            Image { id: gIcon; anchors.fill: parent; source: window.iconSrc(grp.modelData.icon); sourceSize.width: 44; sourceSize.height: 44; fillMode: Image.PreserveAspectFit }
+                                            Rectangle { anchors.fill: parent; visible: gIcon.status !== Image.Ready; radius: window.s(6); color: window.alpha(window.pink, 0.2)
+                                                        Text { anchors.centerIn: parent; text: grp.modelData.app.charAt(0); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink } }
                                         }
-
-                                        // Clear Group Button
+                                        Text { text: grp.modelData.app; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.maximumWidth: window.s(220) }
+                                        Text { text: grp.modelData.items.length; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.overlay1 }
                                         Rectangle {
-                                            Layout.preferredWidth: window.s(26)
-                                            Layout.preferredHeight: window.s(26)
-                                            radius: window.s(13)
-                                            color: groupClearMa.containsMouse ? window.surface2 : "transparent"
-                                            Behavior on color { ColorAnimation { duration: 150 } }
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                font.family: "Iosevka Nerd Font"
-                                                font.pixelSize: window.s(14)
-                                                color: groupClearMa.containsMouse ? window.red : window.overlay0
-                                                text: "󰅖"
-                                                Behavior on color { ColorAnimation { duration: 150 } }
-                                            }
-
-                                            MouseArea {
-                                                id: groupClearMa
-                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                onClicked: window.clearGroup(section)
-                                            }
+                                            visible: grp.isMuted
+                                            implicitWidth: mutedT.implicitWidth + window.s(12); implicitHeight: window.s(18); radius: height / 2
+                                            color: window.alpha(window.overlay1, 0.2)
+                                            Text { id: mutedT; anchors.centerIn: parent; text: "muted"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.subtext0 }
                                         }
-                                    }
-                                }
-                            }
-
-                            // --- Individual Notification Card ---
-                            delegate: Item {
-                                id: delegateWrapper
-                                width: ListView.view.width
-                                property bool isHidden: window.isCollapsed(model.appName)
-                                height: isHidden ? 0 : innerCard.height
-                                visible: height > 0
-                                opacity: isHidden ? 0 : 1
-                                clip: true
-                                
-                                Behavior on height { NumberAnimation { duration: 300; easing.type: Easing.OutExpo } }
-                                Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-
-                                Rectangle {
-                                    id: innerCard
-                                    width: parent.width
-                                    height: cardContent.height + window.s(24)
-                                    radius: window.s(14)
-                                    color: cardHover.containsMouse ? window.surface1 : window.surface0
-                                    border.color: cardHover.containsMouse ? window.surface2 : "transparent"
-                                    border.width: 1
-                                    clip: true
-                                    Behavior on color { ColorAnimation { duration: 200 } }
-                                    Behavior on border.color { ColorAnimation { duration: 200 } }
-
-                                    MouseArea {
-                                        id: cardHover
-                                        anchors.fill: parent
-                                        hoverEnabled: true
+                                        Item { Layout.fillWidth: true }
+                                        RoundBtn { glyph: grp.isMuted ? window.iBellOff : window.iBell; on: grp.isMuted; tint: window.mauve; implicitWidth: window.s(28); implicitHeight: window.s(28)
+                                                   onClicked: window.toggleMute(grp.modelData.app) }
+                                        RoundBtn { glyph: window.iClose; tint: window.red; implicitWidth: window.s(28); implicitHeight: window.s(28); onClicked: window.clearApp(grp.modelData.app) }
                                     }
 
-                                    // Left side accent stripe
-                                    Rectangle {
-                                        width: window.s(4)
-                                        height: parent.height
-                                        anchors.left: parent.left
-                                        color: window.ambientPrimary
-                                    }
-
-                                    ColumnLayout {
-                                        id: cardContent
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: window.s(14)
-                                        anchors.leftMargin: window.s(18) // make room for the accent stripe
-                                        spacing: window.s(6)
-
-                                        RowLayout {
+                                    Repeater {
+                                        model: grp.modelData.items.slice(0, grp.limit)
+                                        delegate: Rectangle {
+                                            id: card
+                                            required property var modelData
+                                            readonly property bool open: window.openCard === modelData.i
+                                            readonly property var acts: (modelData.notif && modelData.notif.actions) ? modelData.notif.actions : []
                                             Layout.fillWidth: true
-                                            spacing: window.s(8)
-
-                                            Text {
-                                                text: model.summary || "Notification"
-                                                font.family: "JetBrains Mono"
-                                                font.weight: Font.Bold
-                                                font.pixelSize: window.s(13)
-                                                color: window.text
-                                                Layout.fillWidth: true
-                                                wrapMode: Text.Wrap
-                                            }
-
-                                            // Individual Dismiss Button
-                                            Rectangle {
-                                                Layout.preferredWidth: window.s(22)
-                                                Layout.preferredHeight: window.s(22)
-                                                radius: window.s(11)
-                                                color: itemClearMa.containsMouse ? Qt.alpha(window.red, 0.15) : "transparent"
-                                                Behavior on color { ColorAnimation { duration: 150 } }
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    font.family: "Iosevka Nerd Font"
-                                                    font.pixelSize: window.s(12)
-                                                    color: itemClearMa.containsMouse ? window.red : window.overlay0
-                                                    text: "󰅖"
-                                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                            implicitHeight: cardCol.implicitHeight + window.s(22)
+                                            radius: window.s(14)
+                                            color: cardMa.containsMouse ? window.alpha(window.surface1, 0.55) : window.alpha(window.surface0, 0.5)
+                                            border.width: 1; border.color: window.alpha(window.text, 0.05)
+                                            MouseArea { id: cardMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                        onClicked: window.openCard = card.open ? -1 : card.modelData.i }
+                                            ColumnLayout {
+                                                id: cardCol
+                                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                                anchors.margins: window.s(11)
+                                                spacing: window.s(4)
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: card.modelData.summary
+                                                           font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text }
+                                                    Text { text: window.ago(card.modelData.time); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                                    Text { text: window.iClose; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: xMa.containsMouse ? window.red : window.overlay0
+                                                           MouseArea { id: xMa; anchors.fill: parent; anchors.margins: -window.s(5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                       onClicked: window.dismissAt(card.modelData.i) } }
                                                 }
-
-                                                MouseArea {
-                                                    id: itemClearMa
-                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if(window.notifModel) window.notifModel.remove(index);
+                                                Text {
+                                                    visible: card.modelData.body !== ""
+                                                    Layout.fillWidth: true
+                                                    text: card.modelData.body
+                                                    textFormat: Text.PlainText
+                                                    wrapMode: Text.WordWrap
+                                                    maximumLineCount: card.open ? 30 : 2
+                                                    elide: Text.ElideRight
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                }
+                                                Flow {
+                                                    visible: card.acts.length > 0
+                                                    Layout.fillWidth: true; Layout.topMargin: window.s(4)
+                                                    spacing: window.s(6)
+                                                    Repeater {
+                                                        model: card.acts
+                                                        delegate: Rectangle {
+                                                            id: ab
+                                                            required property var modelData
+                                                            height: window.s(28); width: abT.implicitWidth + window.s(20); radius: window.s(9)
+                                                            color: abMa.containsMouse ? window.pink : window.alpha(window.pink, 0.18)
+                                                            Text { id: abT; anchors.centerIn: parent; text: ab.modelData.text || "Open"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black
+                                                                   color: abMa.containsMouse ? window.crust : window.pink }
+                                                            MouseArea { id: abMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                        onClicked: { try { ab.modelData.invoke(); } catch (e) {} window.dismissAt(card.modelData.i); } }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
+                                    }
 
-                                        Text {
-                                            text: model.body || ""
-                                            font.family: "JetBrains Mono"
-                                            font.weight: Font.Medium
-                                            font.pixelSize: window.s(11)
-                                            color: window.subtext0
-                                            Layout.fillWidth: true
-                                            wrapMode: Text.Wrap
-                                            visible: text !== ""
-                                            textFormat: Text.PlainText 
-                                        }
+                                    Text {
+                                        visible: grp.modelData.items.length > 3
+                                        text: grp.expanded ? "Show less" : "Show all " + grp.modelData.items.length
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.pink
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: { let e = Object.assign({}, window.expandedGroups); e[grp.modelData.app] = !grp.expanded; window.expandedGroups = e; } }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // ==========================================
-                // RIGHT SIDE: HARDWARE & BATTERY CORE
-                // ==========================================
-                Item {
-                    Layout.preferredWidth: window.s(480)
-                    Layout.fillHeight: true
+            // ============================ battery & sound
+            ColumnLayout {
+                Layout.preferredWidth: window.s(310)
+                Layout.maximumWidth: window.s(310)
+                Layout.fillHeight: true
+                spacing: window.s(12)
 
-                    // Radar Rings (Centered on the Hardware Panel so it aligns perfectly with the gauge)
-                    Item {
-                        anchors.fill: parent
-                        
-                        Repeater {
-                            model: 3
-                            Rectangle {
-                                anchors.centerIn: parent
-                                anchors.verticalCenterOffset: window.s(-70)
-                                width: window.s(320) + (index * window.s(170))
-                                height: width
-                                radius: width / 2
-                                color: "transparent"
-                                border.color: window.ambientSecondary
-                                border.width: 1
-                                Behavior on border.color { ColorAnimation { duration: 1000 } }
-                                opacity: 0.06 - (index * 0.02)
+                Card {
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: window.s(14)
+                        Item {
+                            Layout.preferredWidth: window.s(92); Layout.preferredHeight: window.s(92)
+                            Canvas {
+                                id: ring
+                                anchors.fill: parent
+                                property real pct: window.bat ? window.bat.percent : 0
+                                property color col: window.batColor
+                                onPctChanged: requestPaint()
+                                onColChanged: requestPaint()
+                                onPaint: {
+                                    let ctx = getContext("2d"); ctx.reset();
+                                    let c = width / 2, r = c - window.s(7);
+                                    ctx.lineCap = "round";
+                                    ctx.lineWidth = window.s(9); ctx.strokeStyle = window.alpha(window.surface2, 0.6).toString();
+                                    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke();
+                                    ctx.strokeStyle = col.toString();
+                                    ctx.beginPath(); ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct / 100); ctx.stroke();
+                                }
+                            }
+                            ColumnLayout {
+                                anchors.centerIn: parent; spacing: -window.s(2)
+                                Text { Layout.alignment: Qt.AlignHCenter; text: window.bat ? window.bat.percent + "%" : "AC"
+                                       font.family: "JetBrains Mono"; font.pixelSize: window.s(20); font.weight: Font.Black; color: window.text }
+                                Text { Layout.alignment: Qt.AlignHCenter; visible: window.charging; text: window.iBolt
+                                       font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.green }
                             }
                         }
+                        ColumnLayout {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            spacing: window.s(3)
+                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: window.batLine; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                            Text { visible: window.bat !== null && window.bat.watts > 0; text: (window.charging ? "In " : "Using ") + (window.bat ? window.bat.watts : 0) + " W"
+                                   font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                            Text { visible: window.bat !== null && window.bat.health !== null; text: "Health " + (window.bat ? window.bat.health : 0) + "%" + (window.bat && window.bat.limit < 100 ? " · stops at " + window.bat.limit + "%" : "")
+                                   font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                        }
                     }
-
-                    // TOP: UPTIME COMPONENT
-                    Row {
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.margins: window.s(25)
+                    // power mode
+                    RowLayout {
+                        visible: (window.st.profiles || []).length > 0
+                        Layout.fillWidth: true
                         spacing: window.s(6)
-                        
-                        transform: Translate { y: window.s(-20) * (1.0 - introTop) }
-                        opacity: introTop
-                        
-                        // Hours Box
-                        Rectangle {
-                            width: window.s(44); height: window.s(48); radius: window.s(10)
-                            color: window.surface0; border.color: window.surface1; border.width: 1
-                            
-                            Rectangle { anchors.fill: parent; radius: window.s(10); color: window.ambientPrimary; opacity: 0.05; Behavior on color { ColorAnimation { duration: 1000 } } }
-                            Column {
-                                anchors.centerIn: parent
-                                Text { 
-                                    text: window.upHours.toString().padStart(2, '0')
-                                    font.pixelSize: window.s(18); font.family: "JetBrains Mono"; font.weight: Font.Black
-                                    color: window.ambientPrimary
-                                    Behavior on color { ColorAnimation { duration: 1000 } }
-                                    anchors.horizontalCenter: parent.horizontalCenter 
+                        Repeater {
+                            model: window.st.profiles || []
+                            delegate: Rectangle {
+                                id: pm
+                                required property string modelData
+                                readonly property bool sel: window.st.profile === modelData
+                                readonly property color tint: modelData === "performance" ? window.red : (modelData === "power-saver" ? window.green : window.blue)
+                                Layout.fillWidth: true
+                                implicitHeight: window.s(54); radius: window.s(12)
+                                color: pm.sel ? window.alpha(pm.tint, 0.22) : (pmMa.containsMouse ? window.alpha(window.surface1, 0.6) : window.alpha(window.surface1, 0.35))
+                                border.width: pm.sel ? 1 : 0; border.color: window.alpha(pm.tint, 0.6)
+                                ColumnLayout {
+                                    anchors.centerIn: parent; spacing: window.s(2)
+                                    Text { Layout.alignment: Qt.AlignHCenter; text: pm.modelData === "performance" ? window.iRocket : (pm.modelData === "power-saver" ? window.iLeaf : window.iScale)
+                                           font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(17); color: pm.sel ? pm.tint : window.subtext1 }
+                                    Text { Layout.alignment: Qt.AlignHCenter; text: pm.modelData === "performance" ? "Fast" : (pm.modelData === "power-saver" ? "Saver" : "Balanced")
+                                           font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: pm.sel ? window.text : window.subtext0 }
                                 }
-                                Text { 
-                                    text: "HR"; font.pixelSize: window.s(8); font.family: "JetBrains Mono"; font.weight: Font.Bold
-                                    color: window.subtext0; anchors.horizontalCenter: parent.horizontalCenter 
-                                }
-                            }
-                        }
-
-                        // Pulsing Colon
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: ":"
-                            font.pixelSize: window.s(22); font.family: "JetBrains Mono"; font.weight: Font.Black
-                            color: window.ambientPrimary
-                            Behavior on color { ColorAnimation { duration: 1000 } }
-                            
-                            opacity: uptimePulse
-                            property real uptimePulse: 1.0
-                            SequentialAnimation on uptimePulse {
-                                loops: Animation.Infinite; running: true
-                                NumberAnimation { to: 0.2; duration: 800; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1.0; duration: 800; easing.type: Easing.InOutSine }
-                            }
-                        }
-
-                        // Mins Box
-                        Rectangle {
-                            width: window.s(44); height: window.s(48); radius: window.s(10)
-                            color: window.surface0; border.color: window.surface1; border.width: 1
-                            
-                            Rectangle { anchors.fill: parent; radius: window.s(10); color: window.ambientSecondary; opacity: 0.05; Behavior on color { ColorAnimation { duration: 1000 } } }
-                            Column {
-                                anchors.centerIn: parent
-                                Text { 
-                                    text: window.upMins.toString().padStart(2, '0')
-                                    font.pixelSize: window.s(18); font.family: "JetBrains Mono"; font.weight: Font.Black
-                                    color: window.ambientSecondary
-                                    Behavior on color { ColorAnimation { duration: 1000 } }
-                                    anchors.horizontalCenter: parent.horizontalCenter 
-                                }
-                                Text { 
-                                    text: "MIN"; font.pixelSize: window.s(8); font.family: "JetBrains Mono"; font.weight: Font.Bold
-                                    color: window.subtext0; anchors.horizontalCenter: parent.horizontalCenter 
-                                }
+                                MouseArea { id: pmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: { let s2 = Object.assign({}, window.st); s2.profile = pm.modelData; window.st = s2; window.sh("powerprofilesctl set " + pm.modelData); } }
                             }
                         }
                     }
+                }
 
-                    // Expanding top-right logout icon
-                    Rectangle {
-                        id: logoutBtn
-                        anchors.top: parent.top; anchors.right: parent.right
-                        anchors.margins: window.s(25)
-                        width: logoutMa.containsMouse ? window.s(44) + usernameText.implicitWidth + window.s(12) : window.s(44)
-                        height: window.s(44); radius: window.s(14)
-                        color: logoutMa.containsMouse ? window.surface1 : "transparent"
-                        border.color: logoutMa.containsMouse ? window.surface2 : "transparent"
-                        clip: true
-                        
-                        transform: Translate { y: window.s(-20) * (1.0 - introTop) }
-                        opacity: introTop
-
-                        Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Behavior on border.color { ColorAnimation { duration: 150 } }
-
-                        Row {
-                            anchors.right: parent.right
-                            anchors.rightMargin: window.s(13)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: window.s(12)
-
-                            Text {
-                                id: usernameText
-                                text: window.currentUserName
-                                font.family: "JetBrains Mono"
-                                font.weight: Font.Bold
-                                font.pixelSize: window.s(14)
-                                color: window.text
-                                anchors.verticalCenter: parent.verticalCenter
-                                opacity: logoutMa.containsMouse ? 1.0 : 0.0
-                                Behavior on opacity { NumberAnimation { duration: 250 } }
-                            }
-
-                            Text {
-                                font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18)
-                                color: logoutMa.containsMouse ? window.red : window.overlay0
-                                text: "󰍃"
-                                anchors.verticalCenter: parent.verticalCenter
-                                Behavior on color { ColorAnimation { duration: 150 } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: logoutMa
-                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { 
-                                exitAnim.start(); // Trigger graceful UI exit
-                                Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/exit.sh"]); 
-                                Quickshell.execDetached(["sh", "-c", "echo 'close' > /tmp/qs_widget_state"]); 
-                            }
-                        }
+                Card {
+                    // speaker
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: window.s(10)
+                        RoundBtn { glyph: window.st.volume.muted ? window.iVolOff : window.iVol; on: window.st.volume.muted; tint: window.red
+                                   onClicked: { let s2 = JSON.parse(JSON.stringify(window.st)); s2.volume.muted = !s2.volume.muted; window.st = s2; window.sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"); } }
+                        Slider { value: window.st.volume.level; to: 150; tint: window.st.volume.muted ? window.overlay1 : window.pink; onMoved: v => window.setVolume(v) }
+                        Text { Layout.preferredWidth: window.s(38); horizontalAlignment: Text.AlignRight; text: window.st.volume.level + "%"
+                               font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
                     }
-
-                    // CENTRAL CORE & BATTERY RING 
-                    Item {
-                        anchors.fill: parent
-                        z: 1
-                        
-                        opacity: introCore
-                        transform: Translate { y: window.s(25) * (1 - introCore) }
-                        scale: 0.9 + (0.1 * introCore)
-
-                        // CLEAN OUTSIDE GLOW HALO
-                        Rectangle {
-                            anchors.centerIn: centralCore
-                            width: centralCore.width + window.s(45)
-                            height: width
-                            radius: width / 2
-                            color: centralCore.isDangerState ? window.red : window.ambientPrimary
-                            opacity: centralCore.isDangerState ? 0.25 : 0.15
-                            z: 0 
-                            Behavior on color { ColorAnimation { duration: 400 } }
-                            SequentialAnimation on scale {
-                                loops: Animation.Infinite; running: true
-                                NumberAnimation { to: heroMa.containsMouse ? 1.15 : 1.08; duration: heroMa.containsMouse ? 800 : 2000; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1.0; duration: heroMa.containsMouse ? 800 : 2000; easing.type: Easing.InOutSine }
-                            }
-                        }
-
-                        Rectangle {
-                            id: centralCore
-                            width: window.s(260)
-                            height: width
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: window.s(-70)
-                            radius: width / 2
-                            z: 1
-                            
-                            property bool isDangerState: !window.isCharging && window.batCapacity < 15
-                            
-                            SequentialAnimation on scale {
-                                loops: Animation.Infinite
-                                running: true
-                                NumberAnimation { 
-                                    to: heroMa.containsMouse ? 1.05 : (centralCore.isDangerState ? 1.04 : 1.01)
-                                    duration: heroMa.containsMouse ? 1200 : (centralCore.isDangerState ? 600 : 2500)
-                                    easing.type: Easing.InOutSine 
-                                }
-                                NumberAnimation { 
-                                    to: 1.0
-                                    duration: heroMa.containsMouse ? 1200 : (centralCore.isDangerState ? 600 : 2500)
-                                    easing.type: Easing.InOutSine 
-                                }
-                            }
-
-                            gradient: Gradient {
-                                orientation: Gradient.Vertical
-                                GradientStop { position: 0.0; color: window.surface0 }
-                                GradientStop { position: 1.0; color: window.base }
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: width / 2
-                                color: window.maroon
-                                opacity: centralCore.isDangerState ? 0.15 : 0.0
-                                Behavior on opacity { NumberAnimation { duration: 1000 } }
-                                SequentialAnimation on opacity {
-                                    loops: Animation.Infinite; running: centralCore.isDangerState
-                                    NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutSine }
-                                    NumberAnimation { to: 0.15; duration: 600; easing.type: Easing.InOutSine }
-                                }
-                            }
-
-                            Item {
-                                anchors.fill: parent
-                                
-                                property real textPulse: 0.0
-                                SequentialAnimation on textPulse {
-                                    loops: Animation.Infinite; running: true
-                                    NumberAnimation { from: 0.0; to: 1.0; duration: 1200; easing.type: Easing.InOutSine }
-                                    NumberAnimation { from: 1.0; to: 0.0; duration: 1200; easing.type: Easing.InOutSine }
-                                }
-                                
-                                property real pumpPhase: 0.0
-                                NumberAnimation on pumpPhase {
-                                    running: heroMa.containsMouse && window.isCharging
-                                    loops: Animation.Infinite
-                                    from: 0.0; to: 1.0; duration: 1200
-                                    easing.type: Easing.InOutSine 
-                                    onStopped: batCanvas.requestPaint()
-                                }
-                                
-                                property real dischargePhase: 1.0
-                                NumberAnimation on dischargePhase {
-                                    running: heroMa.containsMouse && !window.isCharging
-                                    loops: Animation.Infinite
-                                    from: 1.0; to: 0.0; duration: 1600
-                                    easing.type: Easing.InOutSine
-                                    onStopped: batCanvas.requestPaint()
-                                }
-                                
-                                onPumpPhaseChanged: { if(heroMa.containsMouse && window.isCharging) batCanvas.requestPaint() }
-                                onDischargePhaseChanged: { if(heroMa.containsMouse && !window.isCharging) batCanvas.requestPaint() }
-                                
-                                Canvas {
-                                    id: batCanvas
-                                    anchors.fill: parent
-                                    rotation: 180 
-                                    
-                                    onPaint: {
-                                        var ctx = getContext("2d");
-                                        ctx.clearRect(0, 0, width, height);
-                                        
-                                        var centerX = width / 2;
-                                        var centerY = height / 2;
-                                        var radius = (width / 2) - window.s(18); 
-                                        var endAngle = (window.animCapacity / 100) * 2 * Math.PI;
-                                        
-                                        ctx.lineCap = "round";
-                                        
-                                        ctx.lineWidth = window.s(8);
-                                        ctx.beginPath();
-                                        ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
-                                        ctx.strokeStyle = window.surface1;
-                                        ctx.stroke();
-                                        
-                                        var fillGrad = ctx.createLinearGradient(0, height, width, 0);
-                                        fillGrad.addColorStop(0, window.batColorStart.toString());
-                                        fillGrad.addColorStop(1, window.batColorEnd.toString());
-
-                                        ctx.globalAlpha = 1.0;
-                                        ctx.lineWidth = window.s(14);
-                                        ctx.beginPath();
-                                        ctx.arc(centerX, centerY, radius, 0, endAngle);
-                                        ctx.strokeStyle = fillGrad;
-                                        ctx.stroke();
-                                        
-                                        if (heroMa.containsMouse && endAngle > 0.1) {
-                                            if (window.isCharging) {
-                                                var surgeAngle = parent.pumpPhase * (endAngle + 0.6) - 0.3;
-                                                if (surgeAngle > 0 && surgeAngle < endAngle) {
-                                                    var sStart = Math.max(0, surgeAngle - 0.4);
-                                                    var sEnd = Math.min(endAngle, surgeAngle + 0.4);
-                                                    ctx.beginPath();
-                                                    ctx.arc(centerX, centerY, radius, sStart, sEnd);
-                                                    ctx.lineWidth = window.s(22);
-                                                    ctx.strokeStyle = window.batColorStart.toString();
-                                                    ctx.globalAlpha = 0.5 * Math.sin(parent.pumpPhase * Math.PI);
-                                                    ctx.stroke();
-
-                                                    sStart = Math.max(0, surgeAngle - 0.2);
-                                                    sEnd = Math.min(endAngle, surgeAngle + 0.2);
-                                                    ctx.beginPath();
-                                                    ctx.arc(centerX, centerY, radius, sStart, sEnd);
-                                                    ctx.lineWidth = window.s(28);
-                                                    ctx.strokeStyle = window.batColorEnd.toString();
-                                                    ctx.globalAlpha = 0.8 * Math.sin(parent.pumpPhase * Math.PI);
-                                                    ctx.stroke();
-                                                }
-                                                
-                                                if (parent.pumpPhase > 0.7) {
-                                                    var flarePhase = (parent.pumpPhase - 0.7) / 0.3;
-                                                    var hitX = centerX + Math.cos(endAngle) * radius;
-                                                    var hitY = centerY + Math.sin(endAngle) * radius;
-                                                    ctx.beginPath();
-                                                    ctx.arc(hitX, hitY, window.s(7) + (flarePhase * window.s(15)), 0, 2*Math.PI);
-                                                    ctx.fillStyle = window.batColorEnd.toString();
-                                                    ctx.globalAlpha = (1.0 - flarePhase) * 0.6;
-                                                    ctx.fill();
-                                                }
-                                            } else {
-                                                var drainCenter = parent.dischargePhase * endAngle;
-                                                for (var d = 0; d < 2; d++) {
-                                                    var dSpread = 0.2 + (d * 0.15);
-                                                    var dStart = Math.max(0, drainCenter - dSpread);
-                                                    var dEnd = Math.min(endAngle, drainCenter + dSpread);
-                                                    
-                                                    if (dStart < dEnd) {
-                                                        ctx.beginPath();
-                                                        ctx.arc(centerX, centerY, radius, dStart, dEnd);
-                                                        ctx.lineWidth = window.s(14) + (1 - d) * window.s(2);
-                                                        ctx.strokeStyle = window.batColorEnd.toString();
-                                                        ctx.globalAlpha = 0.2 * Math.sin(parent.dischargePhase * Math.PI);
-                                                        ctx.stroke();
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: window.s(-2)
-                                
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    spacing: window.s(8)
-                                    
-                                    Text {
-                                        font.family: "Iosevka Nerd Font"
-                                        font.pixelSize: window.s(28)
-                                        color: window.batColorStart
-                                        text: window.isCharging ? "󰂄" : (window.batCapacity > 20 ? "󰁹" : "󰂃")
-                                        Behavior on color { ColorAnimation { duration: 400 } }
-                                    }
-                                    
-                                    Text {
-                                        font.family: "JetBrains Mono"
-                                        font.weight: Font.Black
-                                        font.pixelSize: window.s(54)
-                                        color: window.text
-                                        text: Math.round(window.animCapacity) + "%" 
-                                    }
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    font.family: "JetBrains Mono"
-                                    font.weight: Font.Bold
-                                    font.pixelSize: window.s(13)
-                                    
-                                    color: window.isCharging 
-                                            ? Qt.tint(window.green, Qt.rgba(1, 1, 1, parent.textPulse * 0.4)) 
-                                            : (centralCore.isDangerState ? Qt.tint(window.red, Qt.rgba(1, 1, 1, parent.textPulse * 0.3)) : window.subtext0)
-                                            
-                                    text: window.batStatus.toUpperCase()
-                                    Behavior on color { ColorAnimation { duration: 300 } }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: heroMa
-                            anchors.fill: centralCore 
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: batCanvas.requestPaint()
-                            onExited: batCanvas.requestPaint()
-                        }
+                    // mic
+                    RowLayout {
+                        visible: window.st.mic.present
+                        Layout.fillWidth: true; spacing: window.s(10)
+                        RoundBtn { glyph: window.st.mic.muted ? window.iMicOff : window.iMic; on: window.st.mic.muted; tint: window.red
+                                   onClicked: { let s2 = JSON.parse(JSON.stringify(window.st)); s2.mic.muted = !s2.mic.muted; window.st = s2; window.sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"); } }
+                        Slider { value: window.st.mic.level; tint: window.st.mic.muted ? window.overlay1 : window.mauve; onMoved: v => window.setMic(v) }
+                        Text { Layout.preferredWidth: window.s(38); horizontalAlignment: Text.AlignRight; text: window.st.mic.level + "%"
+                               font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
                     }
-
-                    // BOTTOM DOCKS
-                    ColumnLayout {
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: window.s(25)
-                        spacing: window.s(15)
-
-                        // 1. HARDWARE CONTROLS DOCK (Sliders)
-                        Rectangle {
+                    // brightness
+                    RowLayout {
+                        visible: window.st.brightness >= 0
+                        Layout.fillWidth: true; spacing: window.s(10)
+                        RoundBtn { glyph: window.iSun; tint: window.yellow }
+                        Slider { value: window.st.brightness; tint: window.yellow; onMoved: v => window.setBright(v) }
+                        Text { Layout.preferredWidth: window.s(38); horizontalAlignment: Text.AlignRight; text: window.st.brightness + "%"
+                               font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                    }
+                    // output device
+                    Text { visible: (window.st.sinks || []).length > 1; text: "PLAY SOUND ON"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                    Repeater {
+                        model: (window.st.sinks || []).length > 1 ? window.st.sinks : []
+                        delegate: Rectangle {
+                            id: sk
+                            required property var modelData
                             Layout.fillWidth: true
-                            Layout.preferredHeight: window.s(96)
-                            radius: window.s(14)
-                            color: window.surface0
-                            border.color: window.surface1
-                            border.width: 1
-
-                            opacity: introSliders
-                            transform: Translate { y: window.s(20) * (1.0 - introSliders) }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: window.s(14)
-                                spacing: window.s(12)
-
-                                // Brightness Slider
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(15)
-
-                                    Item {
-                                        Layout.preferredWidth: window.s(32)
-                                        Layout.preferredHeight: window.s(32)
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: window.sysBrightness > 66 ? "󰃠" : (window.sysBrightness > 33 ? "󰃟" : "󰃞")
-                                            font.family: "Iosevka Nerd Font"
-                                            font.pixelSize: window.s(22)
-                                            color: window.ambientPrimary
-                                            Behavior on color { ColorAnimation { duration: 200 } }
-                                        }
-                                    }
-
-                                    Item {
-                                        Layout.fillWidth: true
-                                        height: window.s(18)
-                                        
-                                        Timer {
-                                            id: briCmdThrottle
-                                            interval: 50
-                                            property int targetPct: -1
-                                            onTriggered: {
-                                                if (targetPct >= 0) {
-                                                    Quickshell.execDetached(["brightnessctl", "set", targetPct + "%"]);
-                                                    targetPct = -1;
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: window.s(9)
-                                            color: window.surface1
-                                            border.color: window.surface2
-                                            border.width: 1
-                                            clip: true
-
-                                            Rectangle {
-                                                height: parent.height
-                                                width: parent.width * (window.sysBrightness / 100)
-                                                radius: window.s(9)
-                                                opacity: briMa.containsMouse ? 1.0 : 0.85
-                                                Behavior on opacity { NumberAnimation { duration: 200 } }
-                                                Behavior on width { enabled: !window.isDraggingBri; NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-
-                                                gradient: Gradient {
-                                                    orientation: Gradient.Horizontal
-                                                    GradientStop { position: 0.0; color: window.batColorStart; Behavior on color { ColorAnimation { duration: 300 } } }
-                                                    GradientStop { position: 1.0; color: window.batColorEnd; Behavior on color { ColorAnimation { duration: 300 } } }
-                                                }
-                                            }
-                                        }
-                                        MouseArea {
-                                            id: briMa
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onPressed: (mouse) => { briSyncDelay.stop(); window.isDraggingBri = true; updateBri(mouse.x); }
-                                            onPositionChanged: (mouse) => { if (pressed) updateBri(mouse.x); }
-                                            onReleased: { briSyncDelay.restart(); }
-                                            
-                                            function updateBri(mx) {
-                                                let pct = Math.max(0, Math.min(100, Math.round((mx / width) * 100)));
-                                                window.sysBrightness = pct; 
-                                                briCmdThrottle.targetPct = pct;
-                                                if (!briCmdThrottle.running) briCmdThrottle.start();
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Volume Slider
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(15)
-
-                                    Rectangle {
-                                        Layout.preferredWidth: window.s(32)
-                                        Layout.preferredHeight: window.s(32)
-                                        radius: window.s(16)
-                                        color: volIconMa.containsMouse ? window.surface1 : "transparent"
-                                        border.color: volIconMa.containsMouse ? window.profileStart : "transparent"
-                                        Behavior on color { ColorAnimation { duration: 150 } }
-                                        Behavior on border.color { ColorAnimation { duration: 150 } }
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: window.sysMuted || window.sysVolume === 0 ? "󰖁" : (window.sysVolume > 50 ? "󰕾" : "󰖀")
-                                            font.family: "Iosevka Nerd Font"
-                                            font.pixelSize: window.s(22)
-                                            color: window.sysMuted ? window.overlay0 : window.profileStart
-                                            Behavior on color { ColorAnimation { duration: 200 } }
-                                        }
-                                        MouseArea {
-                                            id: volIconMa
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                volSyncDelay.stop();
-                                                window.isDraggingVol = true; 
-                                                window.sysMuted = !window.sysMuted;
-                                                Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
-                                                volSyncDelay.restart();
-                                            }
-                                        }
-                                    }
-
-                                    Item {
-                                        Layout.fillWidth: true
-                                        height: window.s(18)
-                                        
-                                        Timer {
-                                            id: volCmdThrottle
-                                            interval: 50
-                                            property int targetPct: -1
-                                            onTriggered: {
-                                                if (targetPct >= 0) {
-                                                    if (targetPct > 0 && window.sysMuted) {
-                                                        window.sysMuted = false;
-                                                        Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
-                                                    }
-                                                    Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", targetPct + "%"]);
-                                                    targetPct = -1;
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: window.s(9)
-                                            color: window.surface1
-                                            border.color: window.surface2
-                                            border.width: 1
-                                            clip: true
-
-                                            Rectangle {
-                                                height: parent.height
-                                                width: parent.width * (window.sysVolume / 100)
-                                                radius: window.s(9)
-                                                opacity: window.sysMuted ? 0.5 : (volMa.containsMouse ? 1.0 : 0.85)
-                                                Behavior on opacity { NumberAnimation { duration: 200 } }
-                                                Behavior on width { enabled: !window.isDraggingVol; NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-
-                                                gradient: Gradient {
-                                                    orientation: Gradient.Horizontal
-                                                    GradientStop { position: 0.0; color: window.sysMuted ? window.surface2 : window.profileStart; Behavior on color { ColorAnimation { duration: 300 } } }
-                                                    GradientStop { position: 1.0; color: window.sysMuted ? Qt.lighter(window.surface2, 1.15) : window.profileEnd; Behavior on color { ColorAnimation { duration: 300 } } }
-                                                }
-                                            }
-                                        }
-                                        MouseArea {
-                                            id: volMa
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onPressed: (mouse) => { volSyncDelay.stop(); window.isDraggingVol = true; updateVol(mouse.x); }
-                                            onPositionChanged: (mouse) => { if (pressed) updateVol(mouse.x); }
-                                            onReleased: { volSyncDelay.restart(); }
-                                            
-                                            function updateVol(mx) {
-                                                let pct = Math.max(0, Math.min(100, Math.round((mx / width) * 100)));
-                                                window.sysVolume = pct;
-                                                volCmdThrottle.targetPct = pct;
-                                                if (!volCmdThrottle.running) volCmdThrottle.start();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. SYSTEM ACTIONS DOCK
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: window.s(75)
-                            spacing: window.s(12)
-                            
-                            Repeater {
-                                model: ListModel {
-                                    ListElement { cmd: "bash ~/.config/hypr/scripts/lock.sh"; icon: ""; baseColor: "mauve"; weight: 1.0 }
-                                    ListElement { cmd: "bash ~/.config/hypr/scripts/lock.sh & systemctl suspend"; icon: "ᶻ 𝗓 𝗓"; baseColor: "blue"; weight: 1.0 }
-                                    ListElement { cmd: "systemctl reboot"; icon: "󰑓"; baseColor: "yellow"; weight: 2.5 }
-                                    ListElement { cmd: "systemctl poweroff -i"; icon: ""; baseColor: "red"; weight: 3.5 }
-                                }
-                                
-                                delegate: Rectangle {
-                                    id: actionCapsule
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    radius: window.s(14)
-
-                                    opacity: introActions
-                                    transform: Translate { y: window.s(30) * (1.0 - introActions) + (index * window.s(12) * (1.0 - introActions)) }
-                                    
-                                    property color c1: window[baseColor] || window.surface1
-                                    property color c2: Qt.lighter(c1, 1.2)
-
-                                    color: actionMa.containsMouse ? window.surface1 : window.surface0
-                                    border.color: actionMa.containsMouse ? c1 : window.surface2
-                                    border.width: actionMa.containsMouse ? 2 : 1
-                                    Behavior on color { ColorAnimation { duration: 200 } }
-                                    Behavior on border.color { ColorAnimation { duration: 200 } }
-                                    
-                                    scale: actionMa.pressed ? (0.98 - (0.01 * weight)) : (actionMa.containsMouse ? 1.08 : 1.0)
-                                    Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutQuart } }
-
-                                    property real fillLevel: 0.0
-                                    property bool triggered: false
-                                    property real flashOpacity: 0.0
-                                    
-                                    Canvas {
-                                        id: actionWaveCanvas
-                                        anchors.fill: parent
-                                        
-                                        property real wavePhase: 0.0
-                                        NumberAnimation on wavePhase {
-                                            running: actionCapsule.fillLevel > 0.0 && actionCapsule.fillLevel < 1.0
-                                            loops: Animation.Infinite
-                                            from: 0; to: Math.PI * 2; duration: 800
-                                        }
-                                        onWavePhaseChanged: requestPaint()
-                                        Connections { target: actionCapsule; function onFillLevelChanged() { actionWaveCanvas.requestPaint() } }
-                                        
-                                        onPaint: {
-                                            var ctx = getContext("2d");
-                                            ctx.clearRect(0, 0, width, height);
-                                            if (actionCapsule.fillLevel <= 0.001) return;
-                                            
-                                            var r = window.s(14); 
-                                            var fillY = height * (1.0 - actionCapsule.fillLevel);
-                                            ctx.save();
-                                            ctx.beginPath();
-                                            ctx.moveTo(r, 0);
-                                            ctx.lineTo(width - r, 0);
-                                            ctx.arcTo(width, 0, width, r, r);
-                                            ctx.lineTo(width, height - r);
-                                            ctx.arcTo(width, height, width - r, height, r);
-                                            ctx.lineTo(r, height);
-                                            ctx.arcTo(0, height, 0, height - r, r);
-                                            ctx.lineTo(0, r);
-                                            ctx.arcTo(0, 0, r, 0, r);
-                                            ctx.closePath();
-                                            ctx.clip(); 
-                                            
-                                            ctx.beginPath();
-                                            ctx.moveTo(0, fillY);
-                                            if (actionCapsule.fillLevel < 0.99) {
-                                                var waveAmp = window.s(10) * Math.sin(actionCapsule.fillLevel * Math.PI); 
-                                                var cp1y = fillY + Math.sin(wavePhase) * waveAmp;
-                                                var cp2y = fillY + Math.cos(wavePhase + Math.PI) * waveAmp;
-                                                ctx.bezierCurveTo(width * 0.33, cp2y, width * 0.66, cp1y, width, fillY);
-                                                ctx.lineTo(width, height);
-                                                ctx.lineTo(0, height);
-                                            } else {
-                                                ctx.lineTo(width, 0);
-                                                ctx.lineTo(width, height);
-                                                ctx.lineTo(0, height);
-                                            }
-                                            ctx.closePath();
-                                            
-                                            var grad = ctx.createLinearGradient(0, 0, 0, height);
-                                            grad.addColorStop(0, actionCapsule.c1.toString());
-                                            grad.addColorStop(1, actionCapsule.c2.toString());
-                                            ctx.fillStyle = grad;
-                                            ctx.fill();
-                                            ctx.restore();
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        anchors.fill: parent; radius: window.s(14); color: "#ffffff"
-                                        opacity: actionCapsule.flashOpacity
-                                        PropertyAnimation on opacity { id: cardFlashAnim; to: 0; duration: 500; easing.type: Easing.OutExpo }
-                                    }
-
-                                    Text { 
-                                        anchors.centerIn: parent
-                                        font.family: "Iosevka Nerd Font"
-                                        font.pixelSize: window.s(24)
-                                        color: actionMa.containsMouse ? window.text : window.subtext0
-                                        text: icon
-                                        Behavior on color { ColorAnimation { duration: 150 } }
-                                    }
-
-                                    Item {
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                        height: actionCapsule.height * actionCapsule.fillLevel
-                                        clip: true
-                                        
-                                        Text { 
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            y: (actionCapsule.height / 2) - (height / 2) - (actionCapsule.height - parent.height)
-                                            font.family: "Iosevka Nerd Font"
-                                            font.pixelSize: window.s(24)
-                                            color: window.crust
-                                            text: icon 
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: actionMa
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: actionCapsule.triggered ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                        
-                                        onPressed: { 
-                                            if (!actionCapsule.triggered) { 
-                                                drainAnim.stop(); 
-                                                fillAnim.start(); 
-                                            }
-                                        }
-                                        onReleased: {
-                                            if (!actionCapsule.triggered && actionCapsule.fillLevel < 1.0) { 
-                                                fillAnim.stop(); 
-                                                drainAnim.start(); 
-                                            }
-                                        }
-                                    }
-
-                                    NumberAnimation {
-                                        id: fillAnim; target: actionCapsule; property: "fillLevel"; to: 1.0
-                                        duration: (550 * weight) * (1.0 - actionCapsule.fillLevel); easing.type: Easing.InSine
-                                        onFinished: {
-                                            actionCapsule.triggered = true; actionCapsule.flashOpacity = 0.6; cardFlashAnim.start();
-                                            exitAnim.start(); exitTimer.start(); // Start graceful exit sequence
-                                        }
-                                    }
-                                    
-                                    NumberAnimation {
-                                        id: drainAnim; target: actionCapsule; property: "fillLevel"; to: 0.0
-                                        duration: 1500 * actionCapsule.fillLevel; easing.type: Easing.OutQuad
-                                    }
-
-                                    Timer {
-                                        id: exitTimer; interval: 500 
-                                        onTriggered: { Quickshell.execDetached(["sh", "-c", cmd]); Quickshell.execDetached(["sh", "-c", "echo 'close' > /tmp/qs_widget_state"]); }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3. POWER PROFILES DOCK
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: window.s(54)
-                            radius: window.s(14)
-                            color: window.surface0 
-                            border.color: window.surface1
-                            border.width: 1
-
-                            opacity: introProfiles
-                            transform: Translate { y: window.s(20) * (1.0 - introProfiles) }
-                            
-                            Rectangle {
-                                id: sliderPill
-                                width: (parent.width - window.s(2)) / 3 
-                                height: parent.height - window.s(2)
-                                y: window.s(1)
-                                radius: window.s(10)
-                                x: {
-                                    if (window.powerProfile === "performance") return window.s(1);
-                                    if (window.powerProfile === "balanced") return width + window.s(1);
-                                    return (width * 2) + window.s(1);
-                                }
-                                
-                                Behavior on x { NumberAnimation { duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                                
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: window.profileStart; Behavior on color { ColorAnimation{duration:400} } }
-                                    GradientStop { position: 1.0; color: window.profileEnd; Behavior on color { ColorAnimation{duration:400} } }
-                                }
-                            }
-
+                            implicitHeight: window.s(34); radius: window.s(10)
+                            color: sk.modelData.active ? window.alpha(window.pink, 0.16) : (skMa.containsMouse ? window.alpha(window.surface1, 0.5) : "transparent")
                             RowLayout {
-                                anchors.fill: parent
-                                spacing: 0
-                                
-                                Repeater {
-                                    model: ListModel {
-                                        ListElement { name: "performance"; icon: "󰓅"; label: "Perform" } 
-                                        ListElement { name: "balanced"; icon: "󰗑"; label: "Balance" }   
-                                        ListElement { name: "power-saver"; icon: "󰌪"; label: "Saver" } 
-                                    }
-                                    
-                                    delegate: Item {
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        
-                                        RowLayout {
-                                            anchors.centerIn: parent
-                                            spacing: window.s(8)
-                                            Text {
-                                                font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18)
-                                                color: window.powerProfile === name ? window.crust : (profileMa.containsMouse ? window.text : window.subtext0)
-                                                text: icon
-                                                Behavior on color { ColorAnimation { duration: 200 } }
-                                            }
-                                            Text {
-                                                font.family: "JetBrains Mono"; font.weight: Font.Black; font.pixelSize: window.s(13)
-                                                color: window.powerProfile === name ? window.crust : (profileMa.containsMouse ? window.text : window.subtext0)
-                                                text: label
-                                                Behavior on color { ColorAnimation { duration: 200 } }
-                                            }
-                                        }
-                                        
-                                        MouseArea {
-                                            id: profileMa
-                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { Quickshell.execDetached(["powerprofilesctl", "set", name]); sysPoller.running = true; }
-                                        }
-                                    }
-                                }
+                                anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10); spacing: window.s(8)
+                                Text { text: /head|ear|buds|airpods/i.test(sk.modelData.desc) ? window.iHead : window.iSpeaker; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(15); color: sk.modelData.active ? window.pink : window.subtext1 }
+                                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: sk.modelData.desc; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: sk.modelData.active ? Font.Black : Font.Normal; color: window.text }
+                                Text { visible: sk.modelData.active; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.pink }
                             }
+                            MouseArea { id: skMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: { Quickshell.execDetached(["pactl", "set-default-sink", sk.modelData.name]); poller.running = true; } }
                         }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Up " + window.hm(Math.floor((window.st.uptime || 0) / 60))
+                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.overlay1
+                    }
+                    Rectangle {
+                        implicitWidth: setRow.implicitWidth + window.s(18); implicitHeight: window.s(30); radius: window.s(10)
+                        color: setMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.5)
+                        Row { id: setRow; anchors.centerIn: parent; spacing: window.s(6)
+                              Text { text: window.iGear; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.subtext1; anchors.verticalCenter: parent.verticalCenter }
+                              Text { text: "Power settings"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1; anchors.verticalCenter: parent.verticalCenter } }
+                        MouseArea { id: setMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Quickshell.execDetached(["sakura", "open", "display"]) }
                     }
                 }
             }

@@ -50,7 +50,8 @@ PanelWindow {
         id: dndPoller
         command: ["bash", "-c", "cat ~/.cache/qs_dnd 2>/dev/null || echo '0'"]
         stdout: StdioCollector {
-            onStreamFinished: popupWindow.dndEnabled = (this.text.trim() === "1")
+            // "1" or "1 <until-epoch>"; Main.qml already holds back new popups during DND
+            onStreamFinished: { let p = this.text.trim().split(/\s+/); popupWindow.dndEnabled = p[0] === "1" && (!p[1] || Date.now() / 1000 < Number(p[1])); }
         }
     }
     Timer {

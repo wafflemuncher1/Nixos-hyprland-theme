@@ -132,6 +132,70 @@ PanelWindow {
         }
     }
 
+    // Muted apps and Do Not Disturb (set from the battery center).
+    // ~/.config/sakura/notify.json: {"muted": ["Discord", ...]}
+    // ~/.cache/qs_dnd: "0", "1" (on), or "1 <epoch>" (on until that time)
+    property var mutedApps: []
+    property bool dndActive: false
+    FileView {
+        id: notifyPrefs
+        path: Quickshell.env("HOME") + "/.config/sakura/notify.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { masterWindow.mutedApps = JSON.parse(text()).muted || []; } catch (e) { masterWindow.mutedApps = []; } }
+    }
+    Process {
+        id: dndReader
+        command: ["bash", "-c", "cat ~/.cache/qs_dnd 2>/dev/null || echo 0"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let p = this.text.trim().split(/\s+/);
+                let on = p[0] === "1", until = Number(p[1] || 0);
+                if (on && until > 0 && Date.now() / 1000 > until) {
+                    on = false;
+                    Quickshell.execDetached(["bash", "-c", "echo 0 > ~/.cache/qs_dnd"]);
+                }
+                masterWindow.dndActive = on;
+            }
+        }
+    }
+    Timer { interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: dndReader.running = true }
+
+    // History survives restarts: the last 100 are saved (text only).
+    property bool _historyLoaded: false
+    Process {
+        id: historyLoader
+        running: true
+        command: ["bash", "-c", "cat ~/.cache/sakura/notifications.json 2>/dev/null || echo '[]'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let saved = JSON.parse(this.text);
+                    for (let i = 0; i < saved.length; i++) {
+                        let n = saved[i];
+                        globalNotificationHistory.append({ appName: n.appName || "System", summary: n.summary || "", body: n.body || "",
+                                                           iconPath: n.iconPath || "", time: n.time || 0 });
+                    }
+                } catch (e) {}
+                masterWindow._historyLoaded = true;
+            }
+        }
+    }
+    Timer { id: historySaver; interval: 1500; onTriggered: masterWindow.saveHistory() }
+    function saveHistory() {
+        if (!_historyLoaded) return;
+        let out = [];
+        for (let i = 0; i < Math.min(globalNotificationHistory.count, 100); i++) {
+            let n = globalNotificationHistory.get(i);
+            out.push({ appName: n.appName, summary: n.summary, body: n.body, iconPath: n.iconPath, time: n.time });
+        }
+        Quickshell.execDetached(["bash", "-c", "mkdir -p ~/.cache/sakura && printf '%s' \"$1\" > ~/.cache/sakura/notifications.json.tmp && mv ~/.cache/sakura/notifications.json.tmp ~/.cache/sakura/notifications.json", "_", JSON.stringify(out)]);
+    }
+    Connections {
+        target: globalNotificationHistory
+        function onCountChanged() { historySaver.restart(); }
+    }
+
     NotificationServer {
         id: globalNotificationServer
         bodySupported: true
@@ -139,23 +203,28 @@ PanelWindow {
         imageSupported: true
 
         onNotification: (n) => {
-            console.log("Saving to history:", n.appName, "-", n.summary);
-            
+            n.tracked = true;
             let notifData = {
                 "appName": n.appName !== "" ? n.appName : "System",
                 "summary": n.summary !== "" ? n.summary : "No Title",
                 "body": n.body !== "" ? n.body : "",
                 "iconPath": n.appIcon !== "" ? n.appIcon : "",
+                "time": Date.now(),
                 "notif": n
             };
 
             globalNotificationHistory.insert(0, notifData);
 
+            // muted apps and Do Not Disturb still go to history, just no popup
+            // (critical ones, like a low battery warning, always pop up)
+            let critical = n.urgency === NotificationUrgency.Critical;
+            if (!critical && (masterWindow.dndActive || masterWindow.mutedApps.indexOf(notifData.appName) !== -1)) return;
+
             masterWindow._popupCounter++;
             let popupData = Object.assign({ "uid": masterWindow._popupCounter }, notifData);
             activePopupsModel.append(popupData);
         }
-    }   
+    }
     property var notifModel: globalNotificationHistory
     
     Notifs.NotificationPopups {
