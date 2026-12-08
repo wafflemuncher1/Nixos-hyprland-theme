@@ -2363,6 +2363,7 @@ Item {
                                         icon: window.iMotion
                                         tint: window.teal
                                         SettingRow { label: "Animations"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
+                                        SettingRow { label: "Sakura intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
                                         SettingRow {
                                             label: "Speed"
                                             Segmented {

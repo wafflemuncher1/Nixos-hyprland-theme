@@ -38,6 +38,8 @@ in
       (pkgs.runCommand "plymouth-theme-sakura" { } ''
         mkdir -p $out/share/plymouth/themes/sakura
         cp ${./config/programs/plymouth/sakura}/* $out/share/plymouth/themes/sakura/
+        # the animation frames are shared with the login intro (Intro.qml)
+        cp ${./config/sessions/hyprland/scripts/quickshell/sakura/assets/boot}/frame-*.png $out/share/plymouth/themes/sakura/
         chmod -R u+w $out/share/plymouth/themes/sakura
         substituteInPlace $out/share/plymouth/themes/sakura/sakura.plymouth --replace-fail "@out@" "$out"
       '')

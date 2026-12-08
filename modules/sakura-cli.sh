@@ -1667,7 +1667,7 @@ cmd_theme() {
 }
 
 # ---- desktop settings the bar + popups read live (~/.config/hypr/settings.json)
-UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6,"pinned":["google-chrome"]}}'
+UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"intro":true,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6,"pinned":["google-chrome"]}}'
 
 cmd_ui() {
     local sub="${1:-get}"; shift || true
@@ -1676,6 +1676,7 @@ cmd_ui() {
             local cur='{}'; [ -f "$HYPR_SETTINGS" ] && cur=$(jq -c . "$HYPR_SETTINGS" 2>/dev/null || echo '{}')
             jq -nc --argjson d "$UI_DEFAULTS" --argjson c "$cur" \
                 '{uiScale: ($c.uiScale // $d.uiScale), workspaceCount: ($c.workspaceCount // $d.workspaceCount),
+                  intro: (if $c.intro == false then false else true end),
                   wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {})), dock: ($d.dock + ($c.dock // {}))}'
             ;;
         set)
@@ -1684,6 +1685,7 @@ cmd_ui() {
             case "$1" in
                 uiScale) [[ "$2" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v x="$2" 'BEGIN{exit !(x>=0.6 && x<=1.6)}' || die "uiScale: 0.6-1.6"; v="$2" ;;
                 workspaceCount) int_in "$2" 1 10 || die "workspaceCount: 1-10"; v="$2" ;;
+                intro) case "$2" in true|false) v="$2" ;; *) die "intro: true or false" ;; esac ;;
                 bar.coins) int_in "$2" 0 6 || die "bar.coins: 0-6"; v="$2" ;;
                 bar.showMedia|bar.showVpn|bar.showCrypto|bar.clock24h|bar.clockSeconds)
                     case "$2" in true|false) v="$2" ;; *) die "$1: true or false" ;; esac ;;
