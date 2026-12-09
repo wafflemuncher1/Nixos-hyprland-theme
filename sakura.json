@@ -2,18 +2,19 @@
   "version": 1,
   "host": "waffle",
   "apps": [
-    "vscode",
-    "kitty",
-    "google-chrome",
-    "obsidian",
     "discord",
-    "vesktop",
+    "firefox",
+    "google-chrome",
+    "jetbrains.idea",
+    "kitty",
     "libreoffice-qt",
+    "mpv",
+    "obsidian",
     "papers",
     "qbittorrent",
-    "jetbrains.idea",
-    "mpv",
-    "tor-browser"
+    "tor-browser",
+    "vesktop",
+    "vscode"
   ],
   "coins": [
     "bitcoin",
@@ -25,5 +26,31 @@
     "cardano",
     "chainlink",
     "litecoin"
-  ]
+  ],
+  "ui": {
+    "theme": {
+      "accent": "#89b4fa",
+      "mode": "wallpaper",
+      "style": "expressive"
+    },
+    "look": {
+      "anim_speed": "normal"
+    }
+  },
+  "power": {
+    "lid": "suspend",
+    "idle": {
+      "lock": 0,
+      "screen": 0
+    }
+  },
+  "input": {
+    "layouts": "us,jp"
+  },
+  "display": {
+    "night": {
+      "on": false,
+      "temp": 4500
+    }
+  }
 }
