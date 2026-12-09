@@ -285,24 +285,35 @@ in
   ];
 
   virtualisation.libvirtd.enable = true;
-  # libvirt locks its secrets key to the TPM chip. When the TPM refuses (it
-  # can lock itself after errors), libvirtd can't start and every rebuild
-  # reports "failed". Lock the key to this computer's own key file instead,
-  # and replace the old TPM-locked one once.
-  systemd.services.virt-secret-init-encryption.serviceConfig.ExecStart = lib.mkForce [
-    ""
-    "${pkgs.bash}/bin/sh -c 'umask 0077 && ${pkgs.coreutils}/bin/dd if=/dev/random status=none bs=32 count=1 | ${pkgs.systemd}/bin/systemd-creds encrypt --with-key=host --name=secrets-encryption-key - /var/lib/libvirt/secrets/secrets-encryption-key'"
-  ];
+  # libvirt keeps an encrypted key for its stored secrets. By default it's
+  # locked to the TPM chip, and when the TPM refuses (or the key file is
+  # damaged) libvirtd can't start and every rebuild reports "failed".
+  # Before libvirtd starts, check the key: if it can't be read, make a new one
+  # locked to this computer's own key file instead of the TPM.
+  systemd.services.virt-secret-init-encryption = {
+    unitConfig.ConditionPathExists = lib.mkForce "";   # always run the check
+    serviceConfig.ExecStart = lib.mkForce [
+      ""
+      (pkgs.writeShellScript "sakura-libvirt-key" ''
+        k=/var/lib/libvirt/secrets/secrets-encryption-key
+        creds=${pkgs.systemd}/bin/systemd-creds
+        mkdir -p /var/lib/libvirt/secrets && chmod 0700 /var/lib/libvirt/secrets
+        if [ -s "$k" ] && "$creds" decrypt --name=secrets-encryption-key "$k" - >/dev/null 2>&1; then
+          exit 0   # key is fine
+        fi
+        echo "libvirt secrets key missing or unreadable, making a new one"
+        rm -f "$k" "$k.new"
+        umask 0077
+        ${pkgs.coreutils}/bin/head -c 32 /dev/urandom \
+          | "$creds" encrypt --with-key=host --name=secrets-encryption-key - "$k.new" \
+          && mv "$k.new" "$k"
+      '')
+    ];
+  };
   systemd.services.libvirtd = {
     wants = [ "virt-secret-init-encryption.service" ];
     after = [ "virt-secret-init-encryption.service" ];
   };
-  system.activationScripts.sakuraLibvirtKey = ''
-    d=/var/lib/libvirt/secrets
-    if [ ! -e "$d/.sakura-host-key" ]; then
-      mkdir -p "$d" && rm -f "$d/secrets-encryption-key" && touch "$d/.sakura-host-key"
-    fi
-  '';
   programs.virt-manager.enable = true;
 
   services.flatpak.enable = true;
