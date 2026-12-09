@@ -39,7 +39,7 @@
     }
   },
   "power": {
-    "lid": "suspend",
+    "lid": "lock",
     "idle": {
       "lock": 0,
       "screen": 0
