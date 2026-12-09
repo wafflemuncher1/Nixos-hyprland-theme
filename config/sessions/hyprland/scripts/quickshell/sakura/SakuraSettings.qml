@@ -294,13 +294,24 @@ Item {
         property int code: -1
         property bool outDone: false
         property bool exitDone: false
+        // One run at a time. Asking while it runs used to be ignored, so a
+        // refresh right after a change could be dropped and the page showed the
+        // old value as if the setting hadn't stuck. Now the newest request
+        // waits and runs next.
+        property var pending: null
         function fire() {
-            if (outDone && exitDone && cb) { let f = cb; cb = null; f(code, outC.text, errC.text); }
+            if (!(outDone && exitDone)) return;
+            let f = cb; cb = null;
+            if (f) f(code, outC.text, errC.text);
+            if (pending && !running) { let p = pending; pending = null; start(p.args, p.cb); }
         }
-        function go(args, callback) {
-            if (running) return false;
+        function start(args, callback) {
             cb = callback || null; code = -1; outDone = false; exitDone = false;
             command = args; running = true;
+        }
+        function go(args, callback) {
+            if (running) { pending = { args: args, cb: callback }; return true; }
+            start(args, callback);
             return true;
         }
         stdout: StdioCollector { id: outC; onStreamFinished: { cmd.outDone = true; cmd.fire(); } }
@@ -3509,12 +3520,7 @@ Item {
                                             tint: window.peach
                                             options: [{ key: "suspend", label: "Sleep" }, { key: "lock", label: "Just lock" }, { key: "ignore", label: "Nothing" }]
                                             current: window.power.lid || "suspend"
-                                            onPicked: key => window.powerAction(["lid", key], "", p => { p.lid = key; return p; })
-                                        }
-                                        Text {
-                                            visible: (window.power.lid || "suspend") !== (window.power.appliedLid || "suspend")
-                                            text: "Takes effect after you Apply."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
+                                            onPicked: key => window.powerAction(["lid", key], key === "suspend" ? "Closing the lid: sleep" : (key === "lock" ? "Closing the lid: lock" : "Closing the lid: nothing"), p => { p.lid = key; return p; })
                                         }
                                     }
                                 }

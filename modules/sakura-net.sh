@@ -127,6 +127,18 @@ charge_limit() {
 }
 
 # ---- startup ------------------------------------------------------------------
+# What closing the lid does, right away. NixOS never reloads logind after a
+# rebuild (it only read the setting at boot), so this writes a runtime
+# drop-in and tells logind to re-read its config.
+lid_set() {  # suspend|lock|ignore
+    case "$1" in suspend|lock|ignore) ;; *) die "lid: suspend, lock or ignore" ;; esac
+    mkdir -p /run/systemd/logind.conf.d
+    printf '[Login]\nHandleLidSwitch=%s\nHandleLidSwitchExternalPower=%s\n' "$1" "$1" \
+        > /run/systemd/logind.conf.d/50-sakura-lid.conf
+    systemctl kill -s HUP systemd-logind.service || die "couldn't reload the lid setting"
+    echo "lid: $1"
+}
+
 settings_file() {
     local f; f=$(readlink -f /etc/nixos/sakura.json 2>/dev/null)
     if [ -n "$f" ] && jq -e . "$f" >/dev/null 2>&1; then echo "$f"; else echo /etc/sakura/applied.json; fi
@@ -142,6 +154,9 @@ boot() {
 
     [ "$(jq -r '.tor // true' <<<"$net")" = false ] && { ( svc_set tor off ) || true; }
     [ "$(jq -r '.tailscale // true' <<<"$net")" = false ] && { ( svc_set tailscale off ) || true; }
+
+    local lid; lid=$(jq -r '.power.lid // "suspend"' "$f" 2>/dev/null)
+    ( lid_set "${lid:-suspend}" ) || true
 
     local lim; lim=$(jq -r '.power.chargeLimit // empty' "$f" 2>/dev/null)
     [ -n "$lim" ] && { ( charge_limit "$lim" ) || true; }
@@ -165,6 +180,7 @@ case "${1:-}" in
         printf '%s\n' "$2" > "$SECRETS/nextdns-id"; chmod 600 "$SECRETS/nextdns-id"
         echo "saved NextDNS ID" ;;
     charge-limit) [ $# -eq 2 ] || die "usage: charge-limit <50-100>"; charge_limit "$2" ;;
+    lid)      [ $# -eq 2 ] || die "usage: lid <suspend|lock|ignore>"; lid_set "$2" ;;
     boot)     boot ;;
-    *)        die "usage: vpn-up <profile> <on|off> | vpn-down | dns <mode> | svc <name> <on|off> | boot" ;;
+    *)        die "usage: vpn-up <profile> <on|off> | vpn-down | dns <mode> | svc <name> <on|off> | lid <action> | boot" ;;
 esac

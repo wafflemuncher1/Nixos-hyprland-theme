@@ -423,7 +423,7 @@ cmd_status() {
             # network settings apply instantly, except the Wi-Fi MAC mode
             # (network & power apply instantly too, except the Wi-Fi MAC mode and the lid)
             def norm: delpaths([$rt[] | [.]]) | .network = {mac: (.network.mac // "preserve")}
-                      | .power = {lid: (.power.lid // "suspend")} | .phone = {enable: (.phone.enable // false)};
+                      | del(.power) | .phone = {enable: (.phone.enable // false)};
             ($cur[0] | norm) as $c | ($old[0] | norm) as $o |
             {
               same: (($c | tojson) == ($o | tojson)),
@@ -1067,7 +1067,7 @@ idle_write_conf() {
     jq -r --argjson d "$POWER_DEFAULTS" '($d.idle + (.power.idle // {})) as $i |
         "# Made by Sakura settings (Display & Power). Change it there, not here.",
         "general {",
-        "    lock_cmd = quickshell -p ~/.config/hypr/scripts/quickshell/Lock.qml",
+        "    lock_cmd = pgrep -f \"quickshell.*Lock\\.qml\" >/dev/null || quickshell -p ~/.config/hypr/scripts/quickshell/Lock.qml",
         "    before_sleep_cmd = loginctl lock-session",
         "    after_sleep_cmd = hyprctl dispatch dpms on",
         "}",
@@ -1120,7 +1120,9 @@ cmd_power() {
         lid)
             [[ "${1:-}" =~ ^(suspend|lock|ignore)$ ]] || die "lid: suspend, lock or ignore"
             json_edit --arg v "$1" '.power.lid = $v'
-            echo "lid: $1 (Apply to use it)"
+            # takes effect right away; saved either way, and set again at every boot
+            netroot lid "$1" >/dev/null || { echo "lid: $1 (saved, takes effect after a restart)"; return 0; }
+            echo "lid: $1"
             ;;
         apply) idle_write_conf ;;
         *) die "power: get | profile <mode> | charge-limit <50-100> | idle lock|screen|sleep <min> | lid <action>" ;;

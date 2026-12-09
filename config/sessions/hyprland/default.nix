@@ -54,7 +54,12 @@
   home.file.".config/hypr/scripts".source = config.lib.file.mkOutOfStoreSymlink "/etc/nixos/config/sessions/hyprland/scripts";	
   # Runs after home-manager links its files, so what we create here stays.
   home.activation.copyHyprConfig = lib.hm.dag.entryAfter ["writeBoundary" "linkGeneration"] ''
-      ${pkgs.rsync}/bin/rsync -a --update /etc/nixos/config/sessions/hyprland/config/ $HOME/.config/hypr/config/
+      # The repo is the source of truth for these files. (This used --update,
+      # which silently skipped any file that had been touched locally, so
+      # fixes from updates never arrived.) monitors.conf is yours: it's only
+      # copied the first time.
+      ${pkgs.rsync}/bin/rsync -a --exclude monitors.conf /etc/nixos/config/sessions/hyprland/config/ $HOME/.config/hypr/config/
+      [ -f $HOME/.config/hypr/config/monitors.conf ] || cp /etc/nixos/config/sessions/hyprland/config/monitors.conf $HOME/.config/hypr/config/
       chmod -R u+w $HOME/.config/hypr/config
       # Sakura's look file must exist before Hyprland reads hyprland.conf
       [ -f $HOME/.config/hypr/sakura-look.conf ] || echo "# Made by Sakura settings (Appearance)" > $HOME/.config/hypr/sakura-look.conf
@@ -65,7 +70,7 @@
         cat > $HOME/.config/hypr/hypridle.conf <<'IDLE'
 # Made by Sakura settings (Display & Power). Change it there, not here.
 general {
-    lock_cmd = quickshell -p ~/.config/hypr/scripts/quickshell/Lock.qml
+    lock_cmd = pgrep -f "quickshell.*Lock\.qml" >/dev/null || quickshell -p ~/.config/hypr/scripts/quickshell/Lock.qml
     before_sleep_cmd = loginctl lock-session
     after_sleep_cmd = hyprctl dispatch dpms on
 }
