@@ -48,8 +48,6 @@ let
   );
 
   macModes = [ "preserve" "stable" "random" ];
-  lidModes = [ "suspend" "lock" "ignore" ];
-  lid = get [ "power" "lid" ] "suspend";
   mac = get [ "network" "mac" ] "preserve";
 in
 {
@@ -70,10 +68,8 @@ in
   programs.kdeconnect.enable = get [ "phone" "enable" ] false;
 
   # ── Display & Power ────────────────────────────────────────────────
-  # What closing the laptop lid does (the only power setting that needs Apply).
-  services.logind.settings.Login.HandleLidSwitch =
-    if builtins.elem lid lidModes then lid
-    else lib.warn "sakura: power.lid must be one of ${toString lidModes}" "suspend";
+  # What closing the lid does is set live by `sakura power lid` (sakura-net
+  # writes a logind drop-in in /run and reloads logind), and again at boot.
 
   # The system calls itself Sakura (boot menu, os-release, fetch tools).
   # Under the hood it's still NixOS, so `nixos-rebuild` and friends work as usual.

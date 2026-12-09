@@ -183,7 +183,8 @@ sakura help                   # everything else
 - [ ] Sakura login screen to match the intro
 - [ ] Style presets (one-click looks), import and share them, custom cursors
 - [ ] Desktop widgets
-- [ ] First-boot setup wizard and an installer ISO
+- [x] First-login setup wizard (name, region, look, apps, privacy; everything but your name is optional)
+- [ ] Installer ISO
 - [ ] Optional AI screen helper
 
 ---
