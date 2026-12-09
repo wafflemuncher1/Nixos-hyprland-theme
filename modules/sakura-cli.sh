@@ -1767,12 +1767,52 @@ cmd_markets() {
 # ---- opening the settings app ------------------------------------------------
 cmd_open() { bash "$QS_MANAGER" open sakura "${1:-home}"; }
 
-# First login: show the Home page once, like a welcome screen.
+# First login: the setup wizard (name, region, look, apps, privacy; all but
+# the name can be skipped). Runs once; computers that already used Sakura
+# before the wizard existed ("welcomed") don't get it.
 cmd_welcome() {
-    [ -f "$PROFILE_DIR/welcomed" ] && return 0
-    mkdir -p "$PROFILE_DIR" && touch "$PROFILE_DIR/welcomed"
-    sleep 4
-    cmd_open home
+    [ -f "$PROFILE_DIR/setup-done" ] && return 0
+    mkdir -p "$PROFILE_DIR"
+    # used Sakura before the wizard existed: don't make them set up again
+    if [ -f "$PROFILE_DIR/welcomed" ] && [ ! -f "$PROFILE_DIR/setup-started" ]; then
+        touch "$PROFILE_DIR/setup-done"; return 0
+    fi
+    # opens again at the next login until it's finished
+    touch "$PROFILE_DIR/welcomed" "$PROFILE_DIR/setup-started"
+    sleep 7    # let the intro finish
+    cmd_open setup
+}
+
+cmd_setup() {
+    case "${1:-open}" in
+        open) cmd_open setup ;;
+        done) mkdir -p "$PROFILE_DIR" && touch "$PROFILE_DIR/setup-done" "$PROFILE_DIR/welcomed"; echo "setup done" ;;
+        status) if [ -f "$PROFILE_DIR/setup-done" ]; then echo "done"; else echo "todo"; fi ;;
+        *) die "setup: open | done | status" ;;
+    esac
+}
+
+# ---- time zone (needs Apply) ------------------------------------------------
+cmd_timezone() {
+    case "${1:-get}" in
+        get)
+            local tz=""; [ -n "$DIR" ] && tz=$(jq -r '.timezone // empty' "$JSON" 2>/dev/null)
+            [ -n "$tz" ] || tz=$(readlink -f /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')
+            echo "${tz:-UTC}" ;;
+        list)
+            if command -v timedatectl >/dev/null && timedatectl list-timezones >/dev/null 2>&1; then timedatectl list-timezones
+            else
+                local z; for z in /etc/zoneinfo /usr/share/zoneinfo; do [ -d "$z" ] && break; done
+                find -L "$z" -type f 2>/dev/null | sed "s|^$z/||" | grep -E '^(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/' | sort
+            fi ;;
+        set)
+            need_dir
+            [ $# -eq 2 ] && [[ "$2" =~ ^[A-Za-z0-9_+/-]{2,40}$ ]] || die "usage: sakura timezone set <Area/City>, like America/Chicago"
+            cmd_timezone list | grep -qxF "$2" || die "unknown time zone '$2' (see: sakura timezone list)"
+            json_edit --arg v "$2" '.timezone = $v'
+            echo "time zone: $2 (Apply to use it)" ;;
+        *) die "timezone: get | list | set <Area/City>" ;;
+    esac
 }
 
 cmd_help() {
@@ -1800,6 +1840,8 @@ sakura — Sakura control
   sakura rebuild [switch|boot|test|dry]   apply changes safely
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
+  sakura setup [open|done]        the first-login setup wizard
+  sakura timezone get|list|set    your time zone (needs Apply)
   sakura rollback                 go back to the previous system
   sakura clean [days]             free up space: delete versions older than N days (14)
   sakura generations              list system versions (JSON)
@@ -1851,6 +1893,8 @@ case "${1:-help}" in
     set)            shift; cmd_set "$@" ;;
     apps)           shift; cmd_apps "$@" ;;
     dock)           shift; cmd_dock "$@" ;;
+    setup)          shift; cmd_setup "$@" ;;
+    timezone|tz)    shift; cmd_timezone "$@" ;;
     coins)          shift; cmd_coins "$@" ;;
     rebuild)        shift; cmd_rebuild "$@" ;;
     rebuild-status) cmd_rebuild_status ;;

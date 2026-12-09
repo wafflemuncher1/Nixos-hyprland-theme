@@ -152,7 +152,87 @@ Item {
     readonly property int pAbout: 13
     readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "phone", "library", "apps", "markets", "network", "keys", "system", "about"]
     property int tab: pHome
-    function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
+    function goTo(name) {
+        if (String(name) === "setup") { startSetup(); return; }
+        let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i;
+    }
+
+    // ---- First-login setup wizard ----
+    // Only the name is required; every other step can be skipped, and
+    // everything can be changed later in Settings.
+    property bool setupMode: false
+    property int setupStep: 0
+    readonly property var setupStepNames: ["Welcome", "You", "Region", "Look", "Apps", "Privacy", "Done"]
+    property string setupTz: ""
+    property var setupTzAll: []
+    property string setupTzQuery: ""
+    property string setupKbQuery: ""
+    property var setupPicks: []
+    property bool setupPicksReady: false
+    property bool setupNameSaved: false
+    readonly property var setupAppIds: ["firefox", "google-chrome", "brave", "librewolf", "tor-browser",
+        "discord", "vesktop", "telegram-desktop", "signal-desktop", "thunderbird",
+        "spotify", "vlc", "mpv", "obs-studio", "prismlauncher",
+        "gimp", "krita", "libreoffice-qt", "obsidian", "vscode",
+        "bitwarden-desktop", "keepassxc", "qbittorrent"]
+    readonly property var setupAppList: {
+        let ids = setupAppIds.concat(apps.filter(a => setupAppIds.indexOf(a) < 0));
+        return ids.map(id => {
+            let c = (catalog.apps || []).find(x => x.attr === id);
+            return { attr: id, name: c ? c.name : id, desc: c ? c.desc : "Already in your setup", icon: c ? c.icon : "" };
+        });
+    }
+    readonly property var setupAdds: setupPicks.filter(a => apps.indexOf(a) < 0)
+    readonly property var setupRemoves: apps.filter(a => setupPicks.indexOf(a) < 0)
+    readonly property var setupTzMatches: {
+        let q = setupTzQuery.trim().toLowerCase().replace(/ /g, "_");
+        if (q.length < 2) return [];
+        return setupTzAll.filter(z => z.toLowerCase().indexOf(q) !== -1).slice(0, 6);
+    }
+    readonly property var setupKbMatches: {
+        let q = setupKbQuery.trim().toLowerCase();
+        if (q.length < 2) return [];
+        return layoutsAll.filter(l => (l.name + " " + l.code).toLowerCase().indexOf(q) !== -1 && layoutCodes.indexOf(l.code) < 0).slice(0, 5);
+    }
+    Cmd { id: setupTzCmd }
+    Cmd { id: setupTzListCmd }
+    function startSetup() {
+        setupMode = true; setupStep = 0; setupPicksReady = false; setupNameSaved = false;
+        refreshProfile(); refreshKeyboard(); refreshLook(); refreshUi(); refreshNet(); refreshCatalog(); refreshApps(); refreshAvatars();
+        setupTzCmd.go(["sakura", "timezone", "get"], (c, out) => { setupTz = out.trim(); });
+        setupTzListCmd.go(["sakura", "timezone", "list"], (c, out) => { setupTzAll = out.split("\n").filter(x => x !== ""); });
+    }
+    function setupNext() {
+        if (setupStep === 1) {
+            let n = setupNameField.text.trim();
+            if (n === "") { toast("Type a name first", true); return; }
+            enqueue(["sakura", "profile", "set", "name", n], (code) => { if (code === 0) { setupNameSaved = true; profileLoaded = false; refreshProfile(); } });
+        }
+        if (setupStep === 3 && !setupPicksReady) { setupPicks = apps.slice(); setupPicksReady = true; }
+        if (setupStep === 5) refreshStatus();
+        setupStep = Math.min(setupStep + 1, setupStepNames.length - 1);
+    }
+    function setupBack() { setupStep = Math.max(0, setupStep - 1); }
+    function setupToggleApp(a) {
+        let p = setupPicks.slice(), i = p.indexOf(a);
+        if (i >= 0) p.splice(i, 1); else p.push(a);
+        setupPicks = p;
+    }
+    function setupSetTz(z) {
+        setupTz = z; setupTzQuery = ""; setupTzField.text = "";
+        enqueue(["sakura", "timezone", "set", z], (code) => { if (code === 0) { toast("Time zone: " + z); refreshStatus(); } });
+    }
+    readonly property bool setupNeedsApply: setupAdds.length > 0 || setupRemoves.length > 0 || pending
+    function finishSetup(applyNow) {
+        if (setupAdds.length) enqueue(["sakura", "apps", "add"].concat(setupAdds), null);
+        for (let a of setupRemoves) enqueue(["sakura", "apps", "remove", a], null);
+        enqueue(["sakura", "setup", "done"], () => {
+            refreshApps(); refreshStatus();
+            setupMode = false;
+            if (applyNow) { toast("Setting everything up, this can take a while"); startRebuild("switch"); }
+            else { tab = pHome; toast("Welcome to Sakura 🌸"); }
+        });
+    }
     onActiveModeChanged: goTo(activeMode)
 
     property var sys: ({})
@@ -1593,6 +1673,7 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 spacing: 0
+                visible: !window.setupMode
 
                 // =============================================================
                 // SIDEBAR
@@ -4811,6 +4892,7 @@ ColumnLayout {
                                             CreditRow { name: "wafflemuncher1"; what: "Creator of Sakura: the design, settings app, dock, search and everything Sakura."; url: "https://github.com/wafflemuncher1" }
                                             Btn { Layout.fillWidth: true; primary: true; label: "Sakura on GitHub"; icon: window.iGit; onClicked: window.openUrl(window.repoUrl) }
                                             Btn { Layout.fillWidth: true; label: "Report a problem"; icon: window.iAlert; onClicked: window.openUrl(window.repoUrl + "/issues") }
+                                            Btn { Layout.fillWidth: true; label: "Run first-time setup again"; icon: window.iFlower; onClicked: window.startSetup() }
                                         }
                                         Card {
                                             Layout.fillWidth: true
@@ -5094,6 +5176,504 @@ ColumnLayout {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // FIRST-LOGIN SETUP (sakura open setup)
+            // =================================================================
+            Item {
+                id: setupView
+                anchors.fill: parent
+                visible: window.setupMode
+
+                component StepTitle: ColumnLayout {
+                    property string title: ""
+                    property string sub: ""
+                    Layout.fillWidth: true
+                    spacing: window.s(6)
+                    Text { text: parent.title; font.family: "JetBrains Mono"; font.pixelSize: window.s(26); font.weight: Font.Black; color: window.text }
+                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: parent.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0; lineHeight: 1.25 }
+                }
+                component PickRow: Rectangle {
+                    id: pr
+                    property string label: ""
+                    property string sub: ""
+                    property bool sel: false
+                    signal picked()
+                    Layout.fillWidth: true
+                    implicitHeight: window.s(46)
+                    radius: window.s(12)
+                    color: pr.sel ? window.alpha(window.pink, 0.14) : (prMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+                    border.width: 1; border.color: pr.sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(14)
+                        spacing: window.s(10)
+                        Rectangle {
+                            Layout.preferredWidth: window.s(16); Layout.preferredHeight: window.s(16); radius: width / 2
+                            color: "transparent"; border.width: 2; border.color: pr.sel ? window.pink : window.overlay0
+                            Rectangle { anchors.centerIn: parent; width: parent.width - window.s(8); height: width; radius: width / 2; color: window.pink; visible: pr.sel }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 0
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: pr.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                            Text { visible: pr.sub !== ""; Layout.fillWidth: true; elide: Text.ElideRight; text: pr.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                        }
+                    }
+                    MouseArea { id: prMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pr.picked() }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: window.s(34)
+                    spacing: window.s(22)
+
+                    // header: logo + progress
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: window.s(12)
+                        Image {
+                            Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(32)
+                            source: "assets/sakura-logo.svg"
+                            sourceSize.width: width * 2; sourceSize.height: height * 2
+                            fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                        }
+                        Text { text: "Sakura setup"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                        Item { Layout.fillWidth: true }
+                        Row {
+                            visible: window.setupStep > 0
+                            spacing: window.s(6)
+                            Repeater {
+                                model: window.setupStepNames.length - 1
+                                delegate: Rectangle {
+                                    required property int index
+                                    readonly property int stepNo: index + 1
+                                    width: stepNo === window.setupStep ? window.s(26) : window.s(8)
+                                    height: window.s(8); radius: height / 2
+                                    color: stepNo <= window.setupStep ? window.pink : window.alpha(window.text, 0.15)
+                                    Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                        }
+                        Text {
+                            visible: window.setupStep > 0
+                            text: window.setupStepNames[window.setupStep]
+                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext0
+                        }
+                    }
+
+                    StackLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        currentIndex: window.setupStep
+
+                        // 0 · Welcome
+                        Item {
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, window.s(620))
+                                spacing: window.s(14)
+                                Image {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: window.s(190); Layout.preferredHeight: window.s(150)
+                                    source: "assets/sakura-logo.svg"
+                                    sourceSize.width: width * 2; sourceSize.height: height * 2
+                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                                }
+                                Text { Layout.alignment: Qt.AlignHCenter; text: "Welcome to Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(30); font.weight: Font.Black; color: window.text }
+                                Text {
+                                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; lineHeight: 1.3
+                                    text: "Let's set things up. It takes about a minute.\nOnly your name is needed. Skip anything else, and change any of it later in Settings."
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(13); color: window.subtext0
+                                }
+                                Rectangle {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.topMargin: window.s(6)
+                                    implicitWidth: privRow.implicitWidth + window.s(28); implicitHeight: window.s(36); radius: height / 2
+                                    color: window.alpha(window.green, 0.1); border.width: 1; border.color: window.alpha(window.green, 0.3)
+                                    RowLayout {
+                                        id: privRow
+                                        anchors.centerIn: parent; spacing: window.s(8)
+                                        Text { text: window.iShield; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(15); color: window.green }
+                                        Text { text: "No accounts, no tracking. Nothing leaves your computer."; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.green }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1 · You
+                        RowLayout {
+                            spacing: window.s(30)
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                spacing: window.s(16)
+                                StepTitle { title: "What should we call you?"; sub: "Shown on your Home page and lock screen. Your login name stays " + (window.profile.user || "the same") + "." }
+                                Field {
+                                    id: setupNameField
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(48)
+                                    icon: window.iUser
+                                    placeholder: "Your name"
+                                    onAccepted: window.setupNext()
+                                    Component.onCompleted: text = window.profile.name || ""
+                                    Connections { target: window; function onProfileChanged() { if (setupNameField.text === "") setupNameField.text = window.profile.name || ""; } }
+                                }
+                                Text { text: "The only thing that's required."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                spacing: window.s(12)
+                                StepTitle { title: "A picture (optional)"; sub: window.avatarChoices.length ? "Pick one of your recent images, or add one later in Profile." : "No images found in Pictures, Downloads or Desktop. Add one later in Profile." }
+                                RowLayout {
+                                    spacing: window.s(14)
+                                    Rectangle {
+                                        Layout.preferredWidth: window.s(72); Layout.preferredHeight: window.s(72); radius: width / 2
+                                        color: window.alpha(window.pink, 0.16); clip: true
+                                        border.width: 2; border.color: window.alpha(window.pink, 0.4)
+                                        Image { anchors.fill: parent; anchors.margins: 2; visible: window.avatarUrl !== ""; source: window.avatarUrl; fillMode: Image.PreserveAspectCrop; sourceSize.width: 160; sourceSize.height: 160 }
+                                        Text { anchors.centerIn: parent; visible: window.avatarUrl === ""; text: (setupNameField.text.trim() || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.pink }
+                                    }
+                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Click an image to use it."; visible: window.avatarChoices.length > 0; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(8)
+                                    Repeater {
+                                        model: window.avatarChoices.slice(0, 10)
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: window.s(56); height: width; radius: window.s(12); clip: true
+                                            color: window.alpha(window.surface0, 0.6)
+                                            border.width: avMa.containsMouse ? 2 : 1; border.color: avMa.containsMouse ? window.pink : window.alpha(window.text, 0.08)
+                                            Image { anchors.fill: parent; anchors.margins: 1; source: "file://" + modelData; fillMode: Image.PreserveAspectCrop; sourceSize.width: 120; sourceSize.height: 120; asynchronous: true }
+                                            MouseArea { id: avMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(modelData) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2 · Region
+                        ColumnLayout {
+                            spacing: window.s(18)
+                            StepTitle { title: "Where are you?"; sub: "Your time zone and keyboard. Nothing is detected or sent anywhere. Skip to keep what you have." }
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                spacing: window.s(24)
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(10)
+                                    Text { text: window.iClock + "  Time zone"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                    Text { text: "Now: " + (window.setupTz || "…").replace(/_/g, " "); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.pink; font.weight: Font.Bold }
+                                    Field {
+                                        id: setupTzField
+                                        Layout.fillWidth: true
+                                        icon: window.iSearch
+                                        placeholder: "Search a city, like Chicago or Berlin"
+                                        onTextChanged: window.setupTzQuery = text
+                                    }
+                                    Repeater {
+                                        model: window.setupTzMatches
+                                        delegate: PickRow {
+                                            required property var modelData
+                                            label: modelData.split("/").pop().replace(/_/g, " ")
+                                            sub: modelData.replace(/_/g, " ")
+                                            sel: modelData === window.setupTz
+                                            onPicked: window.setupSetTz(modelData)
+                                        }
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(10)
+                                    Text { text: window.iKeyboard + "  Keyboard"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(6)
+                                        Repeater {
+                                            model: window.layoutCodes
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                width: kbRow.implicitWidth + window.s(20); height: window.s(32); radius: height / 2
+                                                color: window.alpha(window.pink, 0.14); border.width: 1; border.color: window.alpha(window.pink, 0.4)
+                                                RowLayout {
+                                                    id: kbRow
+                                                    anchors.centerIn: parent; spacing: window.s(8)
+                                                    Text { text: window.layoutName(modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                    Text {
+                                                        visible: window.layoutCodes.length > 1
+                                                        text: "✕"; font.pixelSize: window.s(11); color: kbx.containsMouse ? window.red : window.overlay1
+                                                        MouseArea { id: kbx; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(modelData) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Field {
+                                        id: setupKbField
+                                        Layout.fillWidth: true
+                                        icon: window.iSearch
+                                        placeholder: "Add a layout, like German or Dvorak"
+                                        onTextChanged: window.setupKbQuery = text
+                                    }
+                                    Repeater {
+                                        model: window.setupKbMatches
+                                        delegate: PickRow {
+                                            required property var modelData
+                                            label: modelData.name
+                                            sub: modelData.code
+                                            onPicked: { window.addLayout(modelData.code); setupKbField.text = ""; }
+                                        }
+                                    }
+                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "With more than one, switch with Alt + Shift."; visible: window.layoutCodes.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                }
+                            }
+                        }
+
+                        // 3 · Look
+                        ColumnLayout {
+                            spacing: window.s(18)
+                            StepTitle { title: "Make it yours"; sub: "Colors, the bar and the dock. You'll see changes right away." }
+                            Card {
+                                Layout.fillWidth: true
+                                title: "Colors"
+                                icon: window.iPalette
+                                RowLayout {
+                                    spacing: window.s(8)
+                                    PickRow { Layout.fillWidth: false; Layout.preferredWidth: window.s(230); label: "From my wallpaper"; sub: "Changes with your wallpaper"; sel: window.theme.mode !== "accent"; onPicked: window.setTheme("mode", "wallpaper") }
+                                    Repeater {
+                                        model: window.accentSwatches
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            readonly property bool sel: window.theme.mode === "accent" && String(window.theme.accent).toLowerCase() === modelData
+                                            Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34); radius: width / 2
+                                            color: modelData
+                                            border.width: sel ? 3 : 0; border.color: window.text
+                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("accent", modelData) }
+                                        }
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: window.s(14)
+                                Card {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1
+                                    title: "Bar"
+                                    icon: window.iBar
+                                    tint: window.blue
+                                    Segmented {
+                                        tint: window.blue
+                                        options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
+                                        current: window.bar.position || "top"
+                                        onPicked: key => window.setUi("bar.position", key)
+                                    }
+                                }
+                                Card {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1
+                                    title: "Dock"
+                                    icon: window.iApps
+                                    tint: window.mauve
+                                    Segmented {
+                                        tint: window.mauve
+                                        options: [{ key: "off", label: "Off" }, { key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
+                                        current: window.dockCfg.enabled === false ? "off" : (window.dockCfg.mode || "hover")
+                                        onPicked: key => {
+                                            if (key === "off") window.setUi("dock.enabled", false);
+                                            else { window.setUi("dock.enabled", true); window.setUi("dock.mode", key); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4 · Apps
+                        ColumnLayout {
+                            spacing: window.s(16)
+                            StepTitle {
+                                title: "Pick some apps"
+                                sub: "Tick what you want, untick what you don't. They install when you finish. Thousands more are in the App Library."
+                            }
+                            Flickable {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                contentWidth: width; contentHeight: appFlow.implicitHeight
+                                clip: true; boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Flow {
+                                    id: appFlow
+                                    width: parent.width - window.s(8)
+                                    spacing: window.s(10)
+                                    Repeater {
+                                        model: window.setupAppList
+                                        delegate: Rectangle {
+                                            id: at
+                                            required property var modelData
+                                            readonly property bool picked: window.setupPicks.indexOf(modelData.attr) !== -1
+                                            width: (appFlow.width - window.s(10) * 3) / 4
+                                            height: window.s(58)
+                                            radius: window.s(14)
+                                            color: at.picked ? window.alpha(window.pink, 0.14) : (atMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+                                            border.width: 1; border.color: at.picked ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.margins: window.s(10)
+                                                spacing: window.s(10)
+                                                Item {
+                                                    Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34)
+                                                    Image { id: atImg; anchors.fill: parent; source: at.modelData.icon ? "assets/apps/" + at.modelData.icon + ".svg" : ""; sourceSize.width: 68; sourceSize.height: 68; visible: status === Image.Ready }
+                                                    Rectangle { anchors.fill: parent; visible: atImg.status !== Image.Ready; radius: window.s(9); color: window.alpha(window.pink, 0.2)
+                                                        Text { anchors.centerIn: parent; text: at.modelData.name.charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.pink } }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.desc; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
+                                                }
+                                                Rectangle {
+                                                    Layout.preferredWidth: window.s(20); Layout.preferredHeight: window.s(20); radius: window.s(6)
+                                                    color: at.picked ? window.pink : "transparent"; border.width: at.picked ? 0 : 2; border.color: window.overlay0
+                                                    Text { anchors.centerIn: parent; visible: at.picked; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13); color: window.crust }
+                                                }
+                                            }
+                                            MouseArea { id: atMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setupToggleApp(at.modelData.attr) }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: window.setupPicks.length + " picked"
+                                      + (window.setupAdds.length ? "  ·  " + window.setupAdds.length + " to install" : "")
+                                      + (window.setupRemoves.length ? "  ·  " + window.setupRemoves.length + " to remove" : "")
+                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext0
+                            }
+                        }
+
+                        // 5 · Privacy
+                        ColumnLayout {
+                            spacing: window.s(16)
+                            StepTitle { title: "Privacy"; sub: "All optional. Defaults are fine if you're not sure. VPNs can be added later in Keys & VPN." }
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                spacing: window.s(20)
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(8)
+                                    Text { text: window.iShield + "  Private DNS"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Who looks up website names for you. Encrypted options hide your browsing from your Wi-Fi and internet provider."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                    Repeater {
+                                        model: window.dnsModes.filter(d => d.key !== "nextdns")
+                                        delegate: PickRow {
+                                            required property var modelData
+                                            label: modelData.label; sub: modelData.sub
+                                            sel: (window.net.dns || "auto") === modelData.key
+                                            onPicked: window.setDns(modelData.key)
+                                        }
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(14)
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Wi-Fi address (MAC)"
+                                        icon: window.iWifi
+                                        tint: window.blue
+                                        subtitle: "A random address makes it harder for Wi-Fi networks to track you. Takes effect when you finish."
+                                        Segmented {
+                                            tint: window.blue
+                                            options: [{ key: "preserve", label: "Real" }, { key: "stable", label: "Per network" }, { key: "random", label: "Every time" }]
+                                            current: window.net.mac || "preserve"
+                                            onPicked: key => window.netAction(["mac", key], "", n => { n.mac = key; return n; })
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Services"
+                                        icon: window.iShield
+                                        tint: window.mauve
+                                        SettingRow { label: "Tor"; sub: "For the Tor Browser and private apps"; Toggle { checked: window.net.tor !== false; onToggled: on => window.netAction(["tor", on ? "on" : "off"], "", n => { n.tor = on; return n; }) } }
+                                        SettingRow { label: "Tailscale"; sub: "Private network between your devices"; Toggle { checked: window.net.tailscale !== false; onToggled: on => window.netAction(["tailscale", on ? "on" : "off"], "", n => { n.tailscale = on; return n; }) } }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6 · Done
+                        Item {
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, window.s(620))
+                                spacing: window.s(14)
+                                Text { Layout.alignment: Qt.AlignHCenter; text: "🌸"; font.pixelSize: window.s(48) }
+                                Text {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: "You're all set" + ((window.profile.name || "") !== "" ? ", " + window.profile.name.split(" ")[0] : "")
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.text
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: sumCol.implicitHeight + window.s(28)
+                                    radius: window.s(16)
+                                    color: window.alpha(window.surface0, 0.45); border.width: 1; border.color: window.alpha(window.text, 0.06)
+                                    ColumnLayout {
+                                        id: sumCol
+                                        anchors.fill: parent; anchors.margins: window.s(14)
+                                        spacing: window.s(6)
+                                        Repeater {
+                                            model: [
+                                                ["Time zone", (window.setupTz || "unchanged").replace(/_/g, " ")],
+                                                ["Keyboard", window.layoutCodes.map(c => window.layoutName(c)).join(", ")],
+                                                ["Apps", window.setupAdds.length || window.setupRemoves.length
+                                                    ? (window.setupAdds.length ? "+" + window.setupAdds.length + " to install" : "") + (window.setupAdds.length && window.setupRemoves.length ? ", " : "") + (window.setupRemoves.length ? "−" + window.setupRemoves.length + " to remove" : "")
+                                                    : "no changes"],
+                                                ["Private DNS", ((window.dnsModes.find(d => d.key === (window.net.dns || "auto")) || {}).label || "Automatic")],
+                                                ["Wi-Fi address", ({ preserve: "Real", stable: "Per network", random: "Every time" })[window.net.mac || "preserve"]]
+                                            ]
+                                            delegate: RowLayout {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                Text { Layout.preferredWidth: window.s(150); text: modelData[0]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
+                                                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                                    text: window.setupNeedsApply
+                                          ? "Some of this needs a quick install. You can do it now (a few minutes, keep using your computer) or later from Settings → System."
+                                          : "Everything's already applied."
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    spacing: window.s(10)
+                                    Btn { visible: window.setupNeedsApply; label: "Later"; onClicked: window.finishSetup(false) }
+                                    Btn { primary: true; label: window.setupNeedsApply ? "Install & finish" : "Start using Sakura"; icon: window.iCheck; onClicked: window.finishSetup(window.setupNeedsApply) }
+                                }
+                            }
+                        }
+                    }
+
+                    // footer
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: window.setupStep < window.setupStepNames.length - 1
+                        spacing: window.s(10)
+                        Btn { visible: window.setupStep > 0; label: "Back"; onClicked: window.setupBack() }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            visible: window.setupStep > 1
+                            text: "You can change all of this later in Settings"
+                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                        }
+                        Btn { visible: window.setupStep > 1; label: "Skip"; onClicked: { if (window.setupStep === 4) window.setupPicks = window.apps.slice(); window.setupNext(); } }
+                        Btn {
+                            primary: true
+                            label: window.setupStep === 0 ? "Get started" : "Next"
+                            enabled: window.setupStep !== 1 || setupNameField.text.trim() !== ""
+                            onClicked: window.setupNext()
                         }
                     }
                 }

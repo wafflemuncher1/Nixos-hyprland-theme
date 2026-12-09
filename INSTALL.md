@@ -116,7 +116,7 @@ reboot
 
 1. You'll see the Sakura boot screen, then the login screen.
 2. Make sure the session (gear icon, bottom-right) is **Hyprland**, then log in.
-3. The Sakura intro plays, your desktop fades in, and the settings app opens with a welcome.
+3. The Sakura intro plays, your desktop fades in, and the **setup wizard** opens: your name (the only required step), time zone and keyboard, look, apps and privacy. Skip anything you like. You can rerun it anytime from Settings → About Sakura, or with `sakura setup`.
 
 ### First things to try
 
