@@ -1,11 +1,11 @@
 # ╔══════════════════════════════════════════════════════════════════╗
-# ║  Waffle's VivoBook — NixOS system config                         ║
+# ║  Sakura — NixOS system config                                    ║
 # ║  Lives in:  ~/nixos/configuration.nix   (/etc/nixos links here)   ║
 # ║  Rebuild:   update        (zsh alias)                             ║
 # ║  Hyprland/theme stuff is in home.nix + config/, NOT in this file. ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-{ config, pkgs, lib, inputs, ... }:
+{ config, pkgs, lib, inputs, user, host, ... }:
 
 let
   system = pkgs.stdenv.hostPlatform.system;
@@ -38,11 +38,18 @@ in
       (pkgs.runCommand "plymouth-theme-sakura" { } ''
         mkdir -p $out/share/plymouth/themes/sakura
         cp ${./config/programs/plymouth/sakura}/* $out/share/plymouth/themes/sakura/
+        # the animation frames are shared with the login intro (Intro.qml)
+        cp ${./config/sessions/hyprland/scripts/quickshell/sakura/assets/boot}/frame-*.png $out/share/plymouth/themes/sakura/
         chmod -R u+w $out/share/plymouth/themes/sakura
         substituteInPlace $out/share/plymouth/themes/sakura/sakura.plymouth --replace-fail "@out@" "$out"
       '')
     ];
   };
+
+  # Start the graphics driver and the boot screen as early as possible, so the
+  # animation actually gets to play (without this the screen stays black until
+  # the boot is almost over, and you never see it).
+  boot.initrd.kernelModules = [ "amdgpu" ];
 
   # Quiet boot
   boot.consoleLogLevel = 0;
@@ -91,7 +98,7 @@ in
   # ──────────────────────────────────────────────────────────────────
   # NETWORKING
   # ──────────────────────────────────────────────────────────────────
-  networking.hostName = "waffle";
+  networking.hostName = host;   # from sakura.json
 
   networking.networkmanager = {
     enable = true;
@@ -213,9 +220,9 @@ in
   # ──────────────────────────────────────────────────────────────────
   # USER
   # ──────────────────────────────────────────────────────────────────
-  users.users.waffle = {
+  users.users.${user} = {        # from sakura.json
     isNormalUser = true;
-    description = "waffle";
+    description = user;
     extraGroups = [ "networkmanager" "wheel" "video" "wireshark" "adbusers" "libvirtd" ];
     shell = pkgs.zsh;
   };
@@ -226,7 +233,7 @@ in
   # Passwordless sudo (convenient, but any script you run can do anything)
   security.sudo.extraRules = [
     {
-      users = [ "waffle" ];
+      users = [ user ];
       commands = [ { command = "ALL"; options = [ "NOPASSWD" ]; } ];
     }
   ];
@@ -234,7 +241,7 @@ in
   # Lets root (sudo nixos-rebuild) read your config repo in ~/nixos
   programs.git = {
     enable = true;
-    config.safe.directory = [ "/etc/nixos" "/home/waffle/nixos" ];
+    config.safe.directory = [ "/etc/nixos" "/home/${user}/nixos" ];
   };
 
   # home-manager: rename files it would overwrite to *.backup
@@ -277,6 +284,24 @@ in
   ];
 
   virtualisation.libvirtd.enable = true;
+  # libvirt locks its secrets key to the TPM chip. When the TPM refuses (it
+  # can lock itself after errors), libvirtd can't start and every rebuild
+  # reports "failed". Lock the key to this computer's own key file instead,
+  # and replace the old TPM-locked one once.
+  systemd.services.virt-secret-init-encryption.serviceConfig.ExecStart = lib.mkForce [
+    ""
+    "${pkgs.bash}/bin/sh -c 'umask 0077 && ${pkgs.coreutils}/bin/dd if=/dev/random status=none bs=32 count=1 | ${pkgs.systemd}/bin/systemd-creds encrypt --with-key=host --name=secrets-encryption-key - /var/lib/libvirt/secrets/secrets-encryption-key'"
+  ];
+  systemd.services.libvirtd = {
+    wants = [ "virt-secret-init-encryption.service" ];
+    after = [ "virt-secret-init-encryption.service" ];
+  };
+  system.activationScripts.sakuraLibvirtKey = ''
+    d=/var/lib/libvirt/secrets
+    if [ ! -e "$d/.sakura-host-key" ]; then
+      mkdir -p "$d" && rm -f "$d/secrets-encryption-key" && touch "$d/.sakura-host-key"
+    fi
+  '';
   programs.virt-manager.enable = true;
 
   services.flatpak.enable = true;

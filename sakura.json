@@ -1,6 +1,7 @@
 {
   "version": 1,
   "host": "waffle",
+  "user": "waffle",
   "apps": [
     "discord",
     "firefox",

@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, user, ... }:
 
 let
   # 1. Define the path to your programs directory
@@ -21,8 +21,8 @@ in
     ./config/sessions/hyprland/default.nix
   ] ++ programImports; 
 
-  home.username = "waffle";
-  home.homeDirectory = "/home/waffle";
+  home.username = user;              # from sakura.json
+  home.homeDirectory = "/home/${user}";
   home.stateVersion = "25.11"; 
   
   home.packages = with pkgs; [
@@ -74,8 +74,8 @@ in
     enable = true;
     
     # IMPORT DYNAMIC MATUGEN COLORS 
-    gtk3.extraCss = ''@import url("file:///home/waffle/.cache/matugen/colors-gtk.css");'';
-    gtk4.extraCss = ''@import url("file:///home/waffle/.cache/matugen/colors-gtk.css");'';
+    gtk3.extraCss = ''@import url("file://${config.home.homeDirectory}/.cache/matugen/colors-gtk.css");'';
+    gtk4.extraCss = ''@import url("file://${config.home.homeDirectory}/.cache/matugen/colors-gtk.css");'';
     
     # Target GTK3 specifically
     gtk3.extraConfig = {

@@ -149,7 +149,8 @@ Item {
     readonly property int pNetwork: 10
     readonly property int pKeys: 11
     readonly property int pSystem: 12
-    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "phone", "library", "apps", "markets", "network", "keys", "system"]
+    readonly property int pAbout: 13
+    readonly property var pageKeys: ["home", "profile", "appearance", "bar", "keyboard", "display", "phone", "library", "apps", "markets", "network", "keys", "system", "about"]
     property int tab: pHome
     function goTo(name) { let i = pageKeys.indexOf(String(name)); if (i >= 0) tab = i; }
     onActiveModeChanged: goTo(activeMode)
@@ -161,6 +162,13 @@ Item {
     property var avatarChoices: []
     property int avatarRev: 0
     property var status: ({})
+    property var disk: ({})
+    property string sakuraVersion: ""
+    Cmd { id: diskCmd }
+    Cmd { id: versionCmd }
+    function refreshDisk() { diskCmd.go(["sakura", "clean", "info"], (c, out) => { try { disk = JSON.parse(out); } catch (e) {} }); }
+    function openUrl(u) { Quickshell.execDetached(["xdg-open", u]); }
+    readonly property string repoUrl: "https://github.com/wafflemuncher1/Nixos-hyprland-theme"
     property var apps: []
     property var results: []
     property bool searching: false
@@ -239,7 +247,10 @@ Item {
           keys: "keys key vpn proton wireguard mullvad secrets api token password nextdns privacy" },
         { title: "System",     icon: iSystem, group: "SYSTEM",
           sub: "Apply changes, update, roll back, back up to GitHub.",
-          keys: "system rebuild apply update upgrade rollback generations github git save backup log nixos" }
+          keys: "system rebuild apply update upgrade rollback generations github git save backup log nixos clean garbage collect free space disk storage" },
+        { title: "About Sakura", icon: iFlower, group: "SYSTEM",
+          sub: "Who made Sakura, what it's built on, and its license.",
+          keys: "about sakura credits creator made by version license github thanks" }
     ]
 
     function gb(bytes) {
@@ -323,7 +334,7 @@ Item {
             let ns = st.rebuild ? st.rebuild.state : "idle";
             if (prevRbState === "running" && ns !== "running") {
                 rebuildRequestedAt = 0;
-                refreshApps(); refreshGens(); refreshLog();
+                refreshApps(); refreshGens(); refreshLog(); refreshDisk();
                 toast(st.rebuild.message, ns !== "success");
             }
             prevRbState = ns;
@@ -834,6 +845,7 @@ Item {
     }
     function startRebuild(mode) { startTask(["sakura", "rebuild", mode], mode === "dry" ? "test build" : "apply changes"); }
     function rollback() { startTask(["sakura", "rollback"], "roll back"); }
+    function cleanUp() { startTask(["sakura", "clean"], "free up space"); }
 
     function importVpn(path) {
         path = String(path || "").trim().replace(/^file:\/\//, "").replace(/^~/, Quickshell.env("HOME"));
@@ -898,7 +910,8 @@ Item {
         if (tab === pLook) { refreshLook(); refreshUi(); }
         if (tab === pBar) { refreshUi(); refreshMarkets(); }
         if (tab === pMarkets) { refreshMarkets(); refreshUi(); }
-        if (tab === pSystem) { refreshLog(); refreshGens(); }
+        if (tab === pSystem) { refreshLog(); refreshGens(); refreshDisk(); }
+        if (tab === pAbout && sakuraVersion === "") versionCmd.go(["sakura", "version"], (c, out) => { sakuraVersion = out.trim().replace(/^sakura /, ""); });
         if (tab === pProfile) refreshAvatars();
         if (tab === pHome) refreshSys();
         if (tab === pNetwork) { refreshNet(); refreshSecrets(); }
@@ -1642,7 +1655,7 @@ Item {
                                   spacing: window.s(2)
                                   Text {
                                     visible: navWrap.modelData.group !== "" && (navWrap.index === 0 || window.pages[navWrap.index - 1].group !== navWrap.modelData.group)
-                                    Layout.topMargin: window.s(4)
+                                    Layout.topMargin: window.s(2)
                                     Layout.leftMargin: window.s(14)
                                     text: navWrap.modelData.group
                                     font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black
@@ -1657,7 +1670,7 @@ Item {
                                     readonly property string q: navSearch.text.trim().toLowerCase()
                                     readonly property bool match: q === "" || modelData.keys.indexOf(q) !== -1 || modelData.title.toLowerCase().indexOf(q) !== -1
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(35)
+                                    Layout.preferredHeight: window.s(32)
                                     radius: window.s(11)
                                     opacity: match ? 1 : 0.3
                                     color: active ? window.alpha(window.pink, 0.16) : (navMa.containsMouse ? window.alpha(window.surface1, 0.45) : "transparent")
@@ -2142,7 +2155,7 @@ Item {
                                         Text { text: "Tagline"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
                                         Field { id: pfTagline; Layout.fillWidth: true; placeholder: "A short line about you (shows on Home)" }
                                         Text { text: "GitHub username"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
-                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "e.g. wafflemuncher1" }
+                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "your GitHub username" }
                                     }
 
                                     Card {
@@ -2350,6 +2363,7 @@ Item {
                                         icon: window.iMotion
                                         tint: window.teal
                                         SettingRow { label: "Animations"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
+                                        SettingRow { label: "Sakura intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
                                         SettingRow {
                                             label: "Speed"
                                             Segmented {
@@ -4697,6 +4711,131 @@ ColumnLayout {
                         }
 
                         // =====================================================
+                        // ABOUT
+                        // =====================================================
+                        Flickable {
+                            id: aboutFlick
+                            anchors.fill: parent
+                            visible: window.tab === window.pAbout
+                            contentWidth: width
+                            contentHeight: aboutCol.implicitHeight + window.s(10)
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                            component CreditRow: RowLayout {
+                                id: cr
+                                property string name: ""
+                                property string what: ""
+                                property string url: ""
+                                Layout.fillWidth: true
+                                spacing: window.s(10)
+                                Rectangle { Layout.preferredWidth: window.s(6); Layout.preferredHeight: window.s(6); radius: 3; color: window.pink }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    spacing: 0
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: cr.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: cr.what; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                }
+                                Text {
+                                    visible: cr.url !== ""
+                                    text: "open ↗"
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold
+                                    color: crMa.containsMouse ? window.pink : window.overlay1
+                                    MouseArea { id: crMa; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.openUrl(cr.url) }
+                                }
+                            }
+
+                            ColumnLayout {
+                                id: aboutCol
+                                width: aboutFlick.width - window.s(10)
+                                spacing: window.s(14)
+
+                                // hero
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(210)
+                                    radius: window.s(20)
+                                    clip: true
+                                    border.width: 1; border.color: window.alpha(window.pink, 0.18)
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: window.alpha(window.pink, 0.14) }
+                                        GradientStop { position: 1.0; color: window.alpha(window.crust, 0.6) }
+                                    }
+                                    ColumnLayout {
+                                        anchors.centerIn: parent
+                                        spacing: window.s(6)
+                                        Image {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            Layout.preferredWidth: window.s(120); Layout.preferredHeight: window.s(96)
+                                            source: "assets/sakura-logo.svg"
+                                            sourceSize.width: width * 2; sourceSize.height: height * 2
+                                            fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                                        }
+                                        Text {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "S A K U R A"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(22); font.weight: Font.Light
+                                            color: window.text
+                                        }
+                                        Text {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "Version " + (window.sakuraVersion || "…")
+                                                  + (window.status.nixos ? "  ·  NixOS " + window.status.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "")
+                                                  + "  ·  Hyprland"
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(14)
+                                    Layout.alignment: Qt.AlignTop
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(14)
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Made by"
+                                            icon: window.iFlower
+                                            CreditRow { name: "wafflemuncher1"; what: "Creator of Sakura: the design, settings app, dock, search and everything Sakura."; url: "https://github.com/wafflemuncher1" }
+                                            Btn { Layout.fillWidth: true; primary: true; label: "Sakura on GitHub"; icon: window.iGit; onClicked: window.openUrl(window.repoUrl) }
+                                            Btn { Layout.fillWidth: true; label: "Report a problem"; icon: window.iAlert; onClicked: window.openUrl(window.repoUrl + "/issues") }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "License"
+                                            icon: window.iInfo
+                                            tint: window.blue
+                                            subtitle: "Sakura is free software under the GNU AGPL v3 (or later). You can use, change and share it, as long as you keep it free and keep these credits."
+                                            Btn { Layout.fillWidth: true; label: "Read the license"; icon: window.iInfo; tint: window.blue; onClicked: window.openUrl(window.repoUrl + "/blob/main/LICENSE.md") }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        Layout.alignment: Qt.AlignTop
+                                        title: "Built on"
+                                        icon: window.iLinux
+                                        tint: window.mauve
+                                        CreditRow { name: "Illia Miroshnichenko"; what: "The NixOS config Sakura started from"; url: "https://github.com/ilyamiro" }
+                                        CreditRow { name: "NixOS"; what: "The system underneath: reliable, with rollbacks"; url: "https://nixos.org" }
+                                        CreditRow { name: "Hyprland"; what: "The window manager and animations"; url: "https://hyprland.org" }
+                                        CreditRow { name: "Quickshell"; what: "Powers the bar, dock, search and this app"; url: "https://quickshell.org" }
+                                        CreditRow { name: "Matugen"; what: "Colors from your wallpaper"; url: "https://github.com/InioX/matugen" }
+                                        CreditRow { name: "Papirus icons"; what: "App icons in the App Library (GPL-3.0)"; url: "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme" }
+                                        CreditRow { name: "JetBrains Mono & Iosevka"; what: "The fonts"; url: "" }
+                                    }
+                                }
+                            }
+                        }
+
+                        // =====================================================
                         // SYSTEM
                         // =====================================================
                         RowLayout {
@@ -4901,10 +5040,11 @@ ColumnLayout {
 
                                 Card {
                                     Layout.fillWidth: true
-                                    title: "Updates"
+                                    title: "Updates & space"
                                     icon: window.iUpdate
                                     tint: window.green
-                                    subtitle: "Gets the newest NixOS and apps, then applies them. Hyprland stays pinned. If anything fails, nothing changes."
+                                    subtitle: (window.disk.free ? window.gb(window.disk.free) + " free of " + window.gb(window.disk.total) + ". " : "")
+                                              + "Free up space deletes system versions older than 2 weeks."
                                     Btn {
                                         Layout.fillWidth: true
                                         primary: true; tint: window.green
@@ -4914,6 +5054,18 @@ ColumnLayout {
                                         busy: updating
                                         enabled: !window.rebuilding || updating
                                         onClicked: window.startUpdate()
+                                    }
+                                    Btn {
+                                        Layout.fillWidth: true
+                                        tint: window.peach
+                                        readonly property bool cleaning: window.rebuilding && window.rb.mode === "clean"
+                                        label: cleaning ? "Cleaning up" : "Free up space"
+                                        icon: window.iDelete
+                                        busy: cleaning
+                                        confirm: true
+                                        confirmLabel: "Click again to clean up"
+                                        enabled: !window.rebuilding || cleaning
+                                        onClicked: window.cleanUp()
                                     }
                                 }
 

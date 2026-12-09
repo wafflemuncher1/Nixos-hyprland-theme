@@ -189,10 +189,21 @@ write_state() {  # state message [mode]
 rebuild_running() { ! ( flock -n 9 ) 9>"$LOCK" 2>/dev/null; }
 
 # Same as the `update` alias: build as you, only activate as root.
+# Returns 0 on success, 100 when the new system IS active but some background
+# services failed to start (nixos-rebuild calls that a failure, but your
+# changes did apply), anything else when nothing changed.
 rebuild_core() {  # mode host
-    local args=("$1" --flake "$DIR#$2")
+    local args=("$1" --flake "$DIR#$2") before rc
     [ "$1" != "dry-build" ] && args+=(--sudo)
-    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1
+    before=$(readlink -f /run/current-system)
+    nixos-rebuild "${args[@]}" >> "$REBUILD_LOG" 2>&1; rc=$?
+    if [ $rc -ne 0 ] && [ "$1" != "dry-build" ] && [ "$(readlink -f /run/current-system)" != "$before" ]; then
+        return 100
+    fi
+    return $rc
+}
+failed_units() {  # "libvirtd, foo" from the last log
+    grep -o 'the following units failed: .*' "$REBUILD_LOG" | tail -n1 | sed 's/the following units failed: //; s/\.service//g'
 }
 
 # Update every flake input (pinned ones like your Hyprland stay put), then
@@ -225,6 +236,13 @@ cmd_update() {
         git -C "$DIR" add -A 2>/dev/null
         echo "==> nixos-rebuild switch" >> "$REBUILD_LOG"
         rebuild_core switch "$h"; rc=$?
+    fi
+    if [ $rc -eq 100 ]; then
+        local bad; bad=$(failed_units)
+        echo "==> updated ✓  (but these didn't start: ${bad:-some services})" >> "$REBUILD_LOG"
+        write_state success "Updated, but ${bad:-a service} didn't start" "update"
+        notify "Update finished" "Heads up: ${bad:-a background service} didn't start."
+        return 0
     fi
     if [ $rc -eq 0 ]; then
         echo "==> done ✓" >> "$REBUILD_LOG"
@@ -265,6 +283,13 @@ cmd_rebuild() {
     local rc
     rebuild_core "$mode" "$h"; rc=$?
 
+    if [ $rc -eq 100 ]; then
+        local bad; bad=$(failed_units)
+        echo "==> applied ✓  (but these didn't start: ${bad:-some services})" >> "$REBUILD_LOG"
+        write_state success "Applied, but ${bad:-a service} didn't start" "$mode"
+        notify "Changes applied" "Heads up: ${bad:-a background service} didn't start."
+        return 0
+    fi
     if [ $rc -eq 0 ]; then
         echo "==> done ✓" >> "$REBUILD_LOG"
         if [ "$mode" = "dry-build" ]; then
@@ -293,6 +318,48 @@ cmd_rebuild_status() {
 }
 
 cmd_log() { [ -f "$REBUILD_LOG" ] && tail -n "${1:-200}" "$REBUILD_LOG"; true; }
+
+# ---- clean up: delete old system versions and unused downloads --------------
+# Keeps the current system and anything from the last N days (default 14),
+# so you can still roll back to recent versions.
+cmd_clean() {
+    if [ "${1:-}" = info ]; then
+        df -B1 --output=avail,size /nix 2>/dev/null | tail -n1 | awk '{printf "{\"free\":%s,\"total\":%s}\n", $1, $2}'
+        return
+    fi
+    local days="${1:-14}"
+    int_in "$days" 1 365 || die "usage: sakura clean [days to keep, 1-365]"
+    exec 9>"$LOCK"
+    flock -n 9 || die "a rebuild is running, wait for it to finish"
+    if ! can_sudo && [ ! -t 0 ]; then
+        write_state needs-password "Needs your password" "clean"
+        die "this needs your password, run 'sakura clean' in a terminal"
+    fi
+    : > "$REBUILD_LOG"
+    write_state running "Cleaning up…" "clean"
+    local before after rc freed
+    before=$(df -B1 --output=avail /nix | tail -n1 | tr -d ' ')
+    (
+        echo "==> deleting system versions older than $days days (the current one always stays)"
+        asroot nix-collect-garbage --delete-older-than "${days}d" || exit $?
+        echo "==> deleting your own old app versions"
+        nix-collect-garbage --delete-older-than "${days}d"
+        echo "==> tidying the boot menu"
+        asroot /run/current-system/bin/switch-to-configuration boot
+    ) >> "$REBUILD_LOG" 2>&1; rc=$?
+    after=$(df -B1 --output=avail /nix | tail -n1 | tr -d ' ')
+    freed=$(( after > before ? after - before : 0 ))
+    freed=$(numfmt --to=iec --suffix=B "$freed" 2>/dev/null || echo "${freed} bytes")
+    if [ $rc -eq 0 ]; then
+        echo "==> done ✓  freed $freed" >> "$REBUILD_LOG"
+        write_state success "Cleaned up, freed $freed" "clean"
+        notify "Cleaned up" "Freed $freed."
+    else
+        echo "==> FAILED (exit $rc), freed $freed so far" >> "$REBUILD_LOG"
+        write_state failed "Clean up didn't finish" "clean"
+    fi
+    return $rc
+}
 
 cmd_rollback() {
     exec 9>"$LOCK"
@@ -1600,7 +1667,7 @@ cmd_theme() {
 }
 
 # ---- desktop settings the bar + popups read live (~/.config/hypr/settings.json)
-UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6,"pinned":["google-chrome"]}}'
+UI_DEFAULTS='{"uiScale":1,"workspaceCount":8,"intro":true,"bar":{"showMedia":true,"showVpn":true,"showCrypto":true,"clock24h":false,"clockSeconds":true,"coins":3,"position":"top","mainColor":"","accentColor":"","opacity":0.75},"dock":{"enabled":true,"mode":"hover","position":"bottom","indicators":true,"count":6,"pinned":["google-chrome"]}}'
 
 cmd_ui() {
     local sub="${1:-get}"; shift || true
@@ -1609,6 +1676,7 @@ cmd_ui() {
             local cur='{}'; [ -f "$HYPR_SETTINGS" ] && cur=$(jq -c . "$HYPR_SETTINGS" 2>/dev/null || echo '{}')
             jq -nc --argjson d "$UI_DEFAULTS" --argjson c "$cur" \
                 '{uiScale: ($c.uiScale // $d.uiScale), workspaceCount: ($c.workspaceCount // $d.workspaceCount),
+                  intro: (if $c.intro == false then false else true end),
                   wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {})), dock: ($d.dock + ($c.dock // {}))}'
             ;;
         set)
@@ -1617,6 +1685,7 @@ cmd_ui() {
             case "$1" in
                 uiScale) [[ "$2" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v x="$2" 'BEGIN{exit !(x>=0.6 && x<=1.6)}' || die "uiScale: 0.6-1.6"; v="$2" ;;
                 workspaceCount) int_in "$2" 1 10 || die "workspaceCount: 1-10"; v="$2" ;;
+                intro) case "$2" in true|false) v="$2" ;; *) die "intro: true or false" ;; esac ;;
                 bar.coins) int_in "$2" 0 6 || die "bar.coins: 0-6"; v="$2" ;;
                 bar.showMedia|bar.showVpn|bar.showCrypto|bar.clock24h|bar.clockSeconds)
                     case "$2" in true|false) v="$2" ;; *) die "$1: true or false" ;; esac ;;
@@ -1730,6 +1799,7 @@ sakura — Sakura control
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
   sakura rollback                 go back to the previous system
+  sakura clean [days]             free up space: delete versions older than N days (14)
   sakura generations              list system versions (JSON)
 
   sakura update                   update everything, rebuild (undoes itself if it fails)
@@ -1784,6 +1854,7 @@ case "${1:-help}" in
     rebuild-status) cmd_rebuild_status ;;
     log)            shift; cmd_log "$@" ;;
     rollback)       cmd_rollback ;;
+    clean|gc)       shift; cmd_clean "$@" ;;
     update)         cmd_update ;;
     sysinfo)        cmd_sysinfo ;;
     look)           shift; cmd_look "$@" ;;
