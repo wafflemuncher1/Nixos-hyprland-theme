@@ -136,7 +136,7 @@ in
   # ──────────────────────────────────────────────────────────────────
   # TIME / LANGUAGE
   # ──────────────────────────────────────────────────────────────────
-  time.timeZone = "America/New_York";
+  time.timeZone = (builtins.fromJSON (builtins.readFile ./sakura.json)).timezone or "America/New_York";  # set in sakura.json
 
   i18n.defaultLocale = "en_US.UTF-8";
   i18n.extraLocaleSettings = {
@@ -164,6 +164,7 @@ in
   # If you never pick GNOME at login, you can delete the gnome line later.
   services.displayManager.gdm.enable = true;
   services.desktopManager.gnome.enable = true;
+  services.displayManager.defaultSession = "hyprland";   # new users land in Sakura, not GNOME
 
   # Hyprland pinned to 0.54.3 — the last version we know runs your hyprlang theme.
   programs.hyprland = {

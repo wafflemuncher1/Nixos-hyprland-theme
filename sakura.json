@@ -2,6 +2,7 @@
   "version": 1,
   "host": "waffle",
   "user": "waffle",
+  "timezone": "America/New_York",
   "apps": [
     "vscode",
     "kitty",
