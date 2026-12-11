@@ -97,10 +97,22 @@ end
 _G.reload_matugen_colors()
 
 -- PLUGIN CONFIGURATIONS
-require('nvim-treesitter.configs').setup {
-  highlight = { enable = true },
-  indent = { enable = true },
-}
+-- Treesitter. Newer nvim-treesitter (the version in nixpkgs now) removed
+-- `nvim-treesitter.configs`; grammars come from Nix, so highlighting is just
+-- switched on per file. Works with both the old and the new plugin.
+local ok_ts, ts_configs = pcall(require, 'nvim-treesitter.configs')
+if ok_ts then
+  ts_configs.setup { highlight = { enable = true }, indent = { enable = true } }
+else
+  local has_ts, ts = pcall(require, 'nvim-treesitter')
+  vim.api.nvim_create_autocmd('FileType', {
+    callback = function(args)
+      if pcall(vim.treesitter.start, args.buf) and has_ts and ts.indentexpr then
+        vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+      end
+    end,
+  })
+end
 
 require("ibl").setup()
 require('gitsigns').setup()
