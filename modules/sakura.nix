@@ -77,6 +77,7 @@ in
     pkgs.librsvg          # rsvg-convert: draws the Sakura cursor in your colors
     pkgs.xcursorgen       # packs it into a cursor theme
     pkgs.unzip            # importing cursor themes from .zip
+    pkgs.curl             # weather and lyrics for the desktop widgets
   ];
 
   # ── Language ───────────────────────────────────────────────────────
