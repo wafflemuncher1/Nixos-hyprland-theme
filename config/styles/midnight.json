@@ -12,7 +12,8 @@
     "inactive_opacity": 90,
     "shadow": true,
     "animations": true,
-    "anim_speed": "relaxed"
+    "anim_speed": "relaxed",
+    "dim": 10
   },
   "theme": {
     "mode": "accent",
@@ -36,5 +37,10 @@
     "base": "#1e1e2e",
     "outline": "#89b4fa",
     "size": 24
+  },
+  "widgets": {
+    "textColor": "",
+    "accentColor": "#89b4fa",
+    "bg": 80
   }
 }

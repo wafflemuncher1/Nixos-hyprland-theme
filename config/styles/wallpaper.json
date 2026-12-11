@@ -34,5 +34,10 @@
     "kind": "theme",
     "name": "ArcMidnight-Cursors",
     "size": 24
+  },
+  "widgets": {
+    "textColor": "",
+    "accentColor": "",
+    "bg": 55
   }
 }

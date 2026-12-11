@@ -28,6 +28,13 @@ Scope {
     property var cfg: defaults
     readonly property var items: cfg.items || []
     readonly property bool editing: cfg.editing === true
+    // Widget-wide look from Appearance; a widget's own non-empty pick wins
+    function mergeLook(opts) {
+        let r = Object.assign({}, cfg.look || {});
+        let o = opts || {};
+        for (let k in o) if (o[k] !== "" && o[k] !== null && o[k] !== undefined) r[k] = o[k];
+        return r;
+    }
     function has(t) { return items.some(i => i.type === t); }
 
     Process {
@@ -213,7 +220,8 @@ Scope {
         property real sc: 1          // screen scale
         property bool editing: false
         // Theme colors with this widget's own text / accent / background picks on top
-        readonly property var o: item.opts || {}
+        // Global widget look (from Appearance / styles) with this widget's own picks on top
+        readonly property var o: root.mergeLook(item.opts)
         readonly property var cc: {
             function hex(v) { return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : ""; }
             function a(col, al) { return Qt.rgba(col.r, col.g, col.b, al); }
@@ -394,7 +402,7 @@ Scope {
                                     id: optCol
                                     anchors.fill: parent; anchors.margins: 12
                                     spacing: 10
-                                    readonly property var o: frame.modelData.opts || {}
+                                    readonly property var o: root.mergeLook(frame.modelData.opts)
                                     ColorRow { wid: frame.modelData.id; label: "Text color"; key: "textColor"; current: optCol.o.textColor || "" }
                                     ColorRow { wid: frame.modelData.id; label: "Highlight color"; key: "accentColor"; current: optCol.o.accentColor || "" }
                                     Choice { wid: frame.modelData.id; label: "Background"; key: "bg"; choices: [["0", "None"], ["30", "Light"], ["55", "Glass"], ["80", "Dark"], ["95", "Solid"]]; current: String(optCol.o.bg === undefined ? 55 : optCol.o.bg) }

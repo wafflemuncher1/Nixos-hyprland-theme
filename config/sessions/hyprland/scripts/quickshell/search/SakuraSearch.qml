@@ -117,7 +117,7 @@ Item {
     readonly property var settingsIndex: [
         { t: "Home", sub: "System info and hardware", page: "home", w: "home about system specs hardware cpu gpu ram disk" },
         { t: "Profile", sub: "Your name and picture", page: "profile", w: "profile name avatar picture github email" },
-        { t: "Appearance", sub: "Colors, blur, gaps, rounding, animations", page: "appearance", w: "appearance theme colors accent blur gaps rounding animations size scale look" },
+        { t: "Appearance", sub: "Styles, colors, see-through, windows, cursor", page: "appearance", w: "appearance theme themes styles colors accent blur gaps rounding animations size scale look transparency opacity see-through cursor dim border widgets" },
         { t: "Change wallpaper", sub: "Pick a new wallpaper", page: "@wallpaper", w: "wallpaper background picture" },
         { t: "Bar & Dock", sub: "Bar colors and position, dock, clock", page: "bar", w: "bar top bar bottom position color colour picker main accent secondary opacity clock 24 hour seconds workspaces media vpn ticker dock taskbar apps most used hover" },
         { t: "Keyboard shortcuts", sub: "Change or add shortcuts", page: "keyboard", w: "shortcuts keybinds hotkeys keys bind" },
