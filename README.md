@@ -81,6 +81,7 @@ Open it with **Super + Shift + S**, from the bar, or by searching for any settin
 | **About Sakura** | Version, credits, license. |
 
 ### Desktop
+- **Desktop widgets (Super + Shift + W):** glass cards on your wallpaper: clock (digital, analog or words), now playing, synced lyrics (from lrclib.net), weather (Open-Meteo, you type your city), calendar, system stats, and notes & to-do. Drag to move, S/M/L to resize, gear for options.
 - **Bar:** workspaces, music, clock, crypto ticker, VPN button, Wi-Fi, volume, battery. Custom colors, top or bottom.
 - **Dock:** pinned plus most-used apps, running-app dots, click to open or jump to a window, right-click to pin, unpin or close, and a button that opens Sakura Search.
 - **Sakura Search (Super + D):** apps (most recent first), files, every settings page, a calculator panel (Tab), unit and time-zone answers, coin prices, web search.
@@ -182,7 +183,7 @@ sakura help                   # everything else
 
 - [ ] Sakura login screen to match the intro
 - [x] Style presets (one-click looks), import and share them, custom cursors
-- [ ] Desktop widgets
+- [x] Desktop widgets: clock, now playing, synced lyrics, weather, calendar, system stats, notes & to-do (Super + Shift + W to edit)
 - [x] First-login setup wizard (name, region, look, apps, privacy; everything but your name is optional)
 - [ ] Installer ISO
 - [ ] Optional AI screen helper

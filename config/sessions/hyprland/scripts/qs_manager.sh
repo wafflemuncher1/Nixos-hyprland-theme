@@ -154,6 +154,7 @@ MAIN_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Main.qml"
 BAR_QML_PATH="$HOME/.config/hypr/scripts/quickshell/TopBar.qml"
 FLOATING_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Floating.qml"
 DOCK_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Dock.qml"
+WIDGETS_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Widgets.qml"
 
 if ! pgrep -f "quickshell.*Main\.qml" >/dev/null; then
     quickshell -p "$MAIN_QML_PATH" >/dev/null 2>&1 &
@@ -172,6 +173,11 @@ fi
 
 if ! pgrep -f "quickshell.*Dock\.qml" >/dev/null; then
     quickshell -p "$DOCK_QML_PATH" >/dev/null 2>&1 &
+    disown
+fi
+
+if ! pgrep -f "quickshell.*Widgets\.qml" >/dev/null; then
+    quickshell -p "$WIDGETS_QML_PATH" >/dev/null 2>&1 &
     disown
 fi
 

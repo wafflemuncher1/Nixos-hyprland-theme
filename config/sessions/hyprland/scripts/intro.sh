@@ -10,7 +10,7 @@ if [ "$intro" = on ] && [ -f "$Q/Intro.qml" ]; then
     timeout 12 quickshell -p "$Q/Intro.qml" >/dev/null 2>&1
 fi
 
-for part in Main TopBar Floating Dock; do
+for part in Main TopBar Floating Dock Widgets; do
     if ! pgrep -f "quickshell.*${part}\.qml" >/dev/null; then
         quickshell -p "$Q/$part.qml" >/dev/null 2>&1 &
         disown

@@ -1178,6 +1178,204 @@ cmd_style() {
     esac
 }
 
+# ---- desktop widgets ----------------------------------------------------------
+# Layout lives in ~/.config/hypr/settings.json → "widgets" (Widgets.qml watches
+# it). Positions are fractions of the screen so they survive resolution changes.
+WIDGET_TYPES="clock nowplaying lyrics weather calendar stats notes"
+WIDGETS_DEFAULT='{"enabled":true,"editing":false,"items":[
+  {"id":"clock","type":"clock","x":0.04,"y":0.08,"size":"m","opts":{}},
+  {"id":"nowplaying","type":"nowplaying","x":0.04,"y":0.66,"size":"m","opts":{}},
+  {"id":"lyrics","type":"lyrics","x":0.62,"y":0.6,"size":"m","opts":{}}]}'
+
+widgets_json() {
+    local cur='{}'; [ -f "$HYPR_SETTINGS" ] && cur=$(jq -c . "$HYPR_SETTINGS" 2>/dev/null || echo '{}')
+    jq -c --argjson d "$(jq -c . <<<"$WIDGETS_DEFAULT")" '$d + (.widgets // {})' <<<"$cur"
+}
+widgets_save() {  # jq filter on the widgets object
+    local w tmp; w=$(widgets_json | jq -c "$@") || die "couldn't update widgets"
+    mkdir -p "$(dirname "$HYPR_SETTINGS")"; [ -f "$HYPR_SETTINGS" ] || echo '{}' > "$HYPR_SETTINGS"
+    tmp=$(mktemp "$HYPR_SETTINGS.XXXXXX")
+    if jq --argjson w "$w" '.widgets = $w' "$HYPR_SETTINGS" > "$tmp" && jq -e . "$tmp" >/dev/null; then mv "$tmp" "$HYPR_SETTINGS"
+    else rm -f "${tmp:?}"; die "couldn't save widgets"; fi
+}
+widget_id_ok() { [[ "$1" =~ ^[a-z0-9-]{1,40}$ ]] || die "bad widget id"; widgets_json | jq -e --arg i "$1" '.items | any(.id == $i)' >/dev/null || die "no widget '$1'"; }
+frac_ok() { [[ "$1" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]; }
+
+cmd_widgets() {
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) widgets_json ;;
+        types) printf '%s\n' $WIDGET_TYPES | jq -Rsc 'split("\n") | map(select(length > 0))' ;;
+        add)
+            [[ " $WIDGET_TYPES " == *" ${1:-} "* ]] || die "widget types: $WIDGET_TYPES"
+            local id="$1" n=2
+            while widgets_json | jq -e --arg i "$id" '.items | any(.id == $i)' >/dev/null; do id="$1-$n"; n=$((n + 1)); done
+            widgets_save --arg i "$id" --arg t "$1" '.items += [{id: $i, type: $t, x: 0.38, y: 0.32, size: "m", opts: {}}]'
+            echo "$id" ;;
+        remove) widget_id_ok "${1:-}"; widgets_save --arg i "$1" '.items |= map(select(.id != $i))'; echo "removed" ;;
+        move)
+            widget_id_ok "${1:-}"; frac_ok "${2:-}" && frac_ok "${3:-}" || die "usage: sakura widgets move <id> <x 0-1> <y 0-1>"
+            widgets_save --arg i "$1" --argjson x "$2" --argjson y "$3" '.items |= map(if .id == $i then .x = $x | .y = $y else . end)' ;;
+        size)
+            widget_id_ok "${1:-}"; [[ "${2:-}" =~ ^(s|m|l)$ ]] || die "size: s, m or l"
+            widgets_save --arg i "$1" --arg s "$2" '.items |= map(if .id == $i then .size = $s else . end)' ;;
+        opt)
+            widget_id_ok "${1:-}"; [ $# -eq 3 ] || die "usage: sakura widgets opt <id> <setting> <value>"
+            local k="$2" v="$3" j
+            case "$k" in
+                style)   [[ "$v" =~ ^(digital|analog|words)$ ]] || die "style: digital, analog or words"; j="\"$v\"" ;;
+                seconds|h24|card) [[ "$v" =~ ^(true|false)$ ]] || die "$k: true or false"; j="$v" ;;
+                units)   [[ "$v" =~ ^(c|f)$ ]] || die "units: c or f"; j="\"$v\"" ;;
+                city)    [[ "$v" =~ ^[[:alpha:][:space:].,\'-]{0,60}$ ]] || die "city: letters only"; j=$(jq -Rn --arg c "$v" '$c') ;;
+                weekStart) [[ "$v" =~ ^(sun|mon)$ ]] || die "weekStart: sun or mon"; j="\"$v\"" ;;
+                *) die "unknown widget setting '$k'" ;;
+            esac
+            widgets_save --arg i "$1" --arg k "$k" --argjson v "$j" '.items |= map(if .id == $i then .opts[$k] = $v else . end)' ;;
+        edit)
+            case "${1:-toggle}" in
+                on) widgets_save '.editing = true' ;;
+                off) widgets_save '.editing = false' ;;
+                toggle) widgets_save '.editing = (.editing | not)' ;;
+                *) die "usage: sakura widgets edit on|off|toggle" ;;
+            esac ;;
+        show)
+            case "${1:-}" in on) widgets_save '.enabled = true' ;; off) widgets_save '.enabled = false' ;; *) die "usage: sakura widgets show on|off" ;; esac ;;
+        reset) widgets_save --argjson d "$(jq -c . <<<"$WIDGETS_DEFAULT")" '$d'; echo "back to the default widgets" ;;
+        *) die "widgets: get | add <type> | remove <id> | move <id> <x> <y> | size <id> <s|m|l> | opt <id> <setting> <value> | edit [on|off|toggle] | show on|off | reset" ;;
+    esac
+}
+
+# ---- what's playing (for the Now Playing and Lyrics widgets) -----------------
+cmd_media() {
+    command -v playerctl >/dev/null || { echo '{"status":"none"}'; return; }
+    local out
+    out=$(timeout 1.5 playerctl metadata --format $'{{status}}\t{{xesam:artist}}\t{{xesam:title}}\t{{xesam:album}}\t{{mpris:artUrl}}\t{{mpris:length}}\t{{position}}\t{{playerName}}' 2>/dev/null | head -n1)
+    [ -n "$out" ] || { echo '{"status":"none"}'; return; }
+    jq -Rc 'split("\t") | {status: (.[0] | ascii_downcase), artist: .[1], title: .[2], album: .[3], art: .[4],
+             length: ((.[5] | tonumber? // 0) / 1000000), position: ((.[6] | tonumber? // 0) / 1000000), player: .[7]}' <<<"$out"
+}
+
+# ---- lyrics from lrclib.net (free, no account): synced line by line ----------
+cmd_lyrics() {
+    [ $# -ge 2 ] || die "usage: sakura lyrics <artist> <title> [album] [seconds]"
+    local artist="$1" title="$2" album="${3:-}" dur="${4:-}" key cache out
+    command -v curl >/dev/null || die "curl isn't installed"
+    key=$(printf '%s|%s' "${artist,,}" "${title,,}" | md5sum | cut -c1-16)
+    cache="$HOME/.cache/sakura/lyrics/$key.json"
+    if [ -f "$cache" ]; then cat "$cache"; return; fi
+    mkdir -p "$(dirname "$cache")"
+    local ua="Sakura (https://github.com/wafflemuncher1/Nixos-hyprland-theme)"
+    local args=(--get -s -m 8 -A "$ua" --data-urlencode "artist_name=$artist" --data-urlencode "track_name=$title")
+    [ -n "$album" ] && args+=(--data-urlencode "album_name=$album")
+    [[ "$dur" =~ ^[0-9]+(\.[0-9]+)?$ ]] && args+=(--data-urlencode "duration=${dur%.*}")
+    out=$(curl "${args[@]}" "https://lrclib.net/api/get" 2>/dev/null)
+    if ! jq -e '.syncedLyrics // .plainLyrics' <<<"$out" >/dev/null 2>&1; then
+        out=$(curl --get -s -m 8 -A "$ua" --data-urlencode "track_name=$title" --data-urlencode "artist_name=$artist" \
+              "https://lrclib.net/api/search" 2>/dev/null | jq -c 'map(select(.syncedLyrics != null)) | .[0] // empty' 2>/dev/null)
+    fi
+    out=$(jq -c '{instrumental: (.instrumental // false),
+                  plain: (.plainLyrics // ""),
+                  lines: ((.syncedLyrics // "") | split("\n") | map(capture("^\\[(?<m>[0-9]+):(?<s>[0-9.]+)\\] ?(?<l>.*)$")?
+                          | {t: ((.m | tonumber) * 60 + (.s | tonumber)), l: .l}))}' <<<"${out:-null}" 2>/dev/null)
+    [ -n "$out" ] || out='{"instrumental":false,"plain":"","lines":[],"missing":true}'
+    # don't cache misses for long: the song may get lyrics later
+    jq -e '.missing' <<<"$out" >/dev/null 2>&1 || echo "$out" > "$cache"
+    echo "$out"
+}
+
+# ---- weather from Open-Meteo (free, no key). You type the city; nothing is detected.
+weather_desc() {  # WMO code → "label|icon"
+    case "$1" in
+        0) echo "Clear|󰖙" ;; 1) echo "Mostly clear|󰖕" ;; 2) echo "Partly cloudy|󰖕" ;; 3) echo "Cloudy|󰖐" ;;
+        45|48) echo "Fog|󰖑" ;; 51|53|55|56|57) echo "Drizzle|󰖗" ;; 61|63|65|66|67|80|81|82) echo "Rain|󰖖" ;;
+        71|73|75|77|85|86) echo "Snow|󰖘" ;; 95|96|99) echo "Thunderstorm|󰙾" ;; *) echo "—|󰖐" ;;
+    esac
+}
+cmd_weather() {
+    local city="${1:-}" units="${2:-f}" slug cache geo lat lon name fc
+    [ -n "$city" ] || { echo '{"error":"Pick a city in the widget settings"}'; return; }
+    [[ "$city" =~ ^[[:alpha:][:space:].,\'-]{1,60}$ ]] || die "city: letters only"
+    [[ "$units" =~ ^(c|f)$ ]] || units=f
+    command -v curl >/dev/null || die "curl isn't installed"
+    slug=$(printf '%s-%s' "${city,,}" "$units" | tr -c 'a-z0-9-' '-')
+    cache="$HOME/.cache/sakura/weather/$slug.json"
+    if [ -f "$cache" ] && [ $(( $(date +%s) - $(stat -c %Y "$cache") )) -lt 900 ]; then cat "$cache"; return; fi
+    mkdir -p "$(dirname "$cache")"
+    geo=$(curl --get -s -m 8 --data-urlencode "name=${city%%,*}" --data-urlencode "count=1" "https://geocoding-api.open-meteo.com/v1/search" 2>/dev/null)
+    lat=$(jq -r '.results[0].latitude // empty' <<<"$geo" 2>/dev/null); lon=$(jq -r '.results[0].longitude // empty' <<<"$geo" 2>/dev/null)
+    name=$(jq -r '.results[0].name // empty' <<<"$geo" 2>/dev/null)
+    if [ -z "$lat" ]; then
+        [ -f "$cache" ] && { cat "$cache"; return; }
+        echo "{\"error\":\"Couldn't find that city\"}"; return
+    fi
+    fc=$(curl --get -s -m 8 --data-urlencode "latitude=$lat" --data-urlencode "longitude=$lon" \
+        --data-urlencode "current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" \
+        --data-urlencode "daily=weather_code,temperature_2m_max,temperature_2m_min" --data-urlencode "timezone=auto" \
+        --data-urlencode "forecast_days=5" \
+        --data-urlencode "temperature_unit=$([ "$units" = f ] && echo fahrenheit || echo celsius)" \
+        --data-urlencode "wind_speed_unit=$([ "$units" = f ] && echo mph || echo kmh)" \
+        "https://api.open-meteo.com/v1/forecast" 2>/dev/null)
+    if ! jq -e '.current' <<<"$fc" >/dev/null 2>&1; then
+        [ -f "$cache" ] && { cat "$cache"; return; }
+        echo '{"error":"No connection"}'; return
+    fi
+    local code d; code=$(jq -r '.current.weather_code' <<<"$fc"); d=$(weather_desc "$code")
+    local days='[]' i dc
+    for i in 0 1 2 3 4; do
+        dc=$(jq -r ".daily.weather_code[$i] // empty" <<<"$fc"); [ -n "$dc" ] || continue
+        days=$(jq -c --argjson i "$i" --arg icon "$(weather_desc "$dc" | cut -d'|' -f2)" --argjson fc "$fc" \
+            '. + [{day: $fc.daily.time[$i], hi: ($fc.daily.temperature_2m_max[$i] | round), lo: ($fc.daily.temperature_2m_min[$i] | round), icon: $icon}]' <<<"$days")
+    done
+    jq -c --arg name "$name" --arg desc "${d%%|*}" --arg icon "${d##*|}" --arg u "$units" --argjson days "$days" \
+        '{city: $name, units: $u, temp: (.current.temperature_2m | round), feels: (.current.apparent_temperature | round),
+          humidity: .current.relative_humidity_2m, wind: (.current.wind_speed_10m | round), desc: $desc, icon: $icon,
+          day: (.current.is_day == 1), days: $days}' <<<"$fc" | tee "$cache"
+}
+
+# ---- system stats (for the System stats widget) ------------------------------
+cmd_stats() {
+    local a b u1 t1 u2 t2 cpu mem ram_pct ram_used temp bat disk
+    read -r _ a b c d e f g h _ < /proc/stat; u1=$((a + b + c + f + g + h)); t1=$((u1 + d + e))
+    sleep 0.4
+    read -r _ a b c d e f g h _ < /proc/stat; u2=$((a + b + c + f + g + h)); t2=$((u2 + d + e))
+    cpu=$(( t2 > t1 ? 100 * (u2 - u1) / (t2 - t1) : 0 ))
+    mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%d %.1f", (t-a)*100/t, (t-a)/1048576}' /proc/meminfo)
+    ram_pct=${mem% *}; ram_used=${mem#* }
+    temp=0
+    for z in /sys/class/thermal/thermal_zone*; do
+        [ -r "$z/temp" ] || continue
+        case "$(cat "$z/type" 2>/dev/null)" in x86_pkg_temp|acpitz|k10temp|cpu*|Tctl) temp=$(( $(cat "$z/temp") / 1000 )); break ;; esac
+    done
+    [ "$temp" = 0 ] && for h in /sys/class/hwmon/hwmon*; do
+        [ "$(cat "$h/name" 2>/dev/null)" = k10temp ] || [ "$(cat "$h/name" 2>/dev/null)" = coretemp ] || continue
+        [ -r "$h/temp1_input" ] && { temp=$(( $(cat "$h/temp1_input") / 1000 )); break; }
+    done
+    bat=-1; for p in /sys/class/power_supply/BAT*; do [ -r "$p/capacity" ] && { bat=$(cat "$p/capacity"); break; }; done
+    disk=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
+    printf '{"cpu":%d,"ram":%d,"ramGb":%s,"temp":%d,"battery":%d,"disk":%d}\n' "$cpu" "$ram_pct" "$ram_used" "$temp" "$bat" "${disk:-0}"
+}
+
+# ---- notes & to-do (saved only on this computer) ------------------------------
+NOTES_FILE="$HOME/.config/sakura/notes.json"
+notes_json() { if [ -f "$NOTES_FILE" ] && jq -e . "$NOTES_FILE" >/dev/null 2>&1; then jq -c '{note: (.note // ""), todos: (.todos // [])}' "$NOTES_FILE"; else echo '{"note":"","todos":[]}'; fi; }
+notes_save() {
+    local n tmp; n=$(notes_json | jq -c "$@") || die "couldn't update notes"
+    mkdir -p "$(dirname "$NOTES_FILE")"; tmp=$(mktemp "$NOTES_FILE.XXXXXX")
+    echo "$n" > "$tmp" && mv "$tmp" "$NOTES_FILE"
+}
+cmd_notes() {
+    local sub="${1:-get}"; shift || true
+    case "$sub" in
+        get) notes_json ;;
+        note) [ ${#1} -le 5000 ] || die "that note is too long"; notes_save --arg t "${1:-}" '.note = $t' ;;
+        add) [ -n "${1:-}" ] && [ ${#1} -le 200 ] || die "usage: sakura notes add <text>"; notes_save --arg t "$1" '.todos += [{t: $t, done: false}]' ;;
+        toggle) [[ "${1:-}" =~ ^[0-9]+$ ]] || die "usage: sakura notes toggle <n>"; notes_save --argjson i "$1" '.todos[$i].done |= not' ;;
+        remove) [[ "${1:-}" =~ ^[0-9]+$ ]] || die "usage: sakura notes remove <n>"; notes_save --argjson i "$1" 'del(.todos[$i])' ;;
+        clear-done) notes_save '.todos |= map(select(.done | not))' ;;
+        *) die "notes: get | note <text> | add <text> | toggle <n> | remove <n> | clear-done" ;;
+    esac
+}
+
 # ---- dock: which apps you use most ------------------------------------------
 # Every launch from the dock or Sakura Search adds one to that app's count in
 # ~/.cache/sakura/app-usage.json; the dock shows the top ones.
@@ -1956,6 +2154,7 @@ cmd_ui() {
             jq -nc --argjson d "$UI_DEFAULTS" --argjson c "$cur" \
                 '{uiScale: ($c.uiScale // $d.uiScale), workspaceCount: ($c.workspaceCount // $d.workspaceCount),
                   intro: (if $c.intro == false then false else true end),
+                  widgetsOn: (if ($c.widgets.enabled) == false then false else true end),
                   wallpaperDir: ($c.wallpaperDir // ""), bar: ($d.bar + ($c.bar // {})), dock: ($d.dock + ($c.dock // {}))}'
             ;;
         set)
@@ -2142,6 +2341,7 @@ sakura — Sakura control
   sakura rebuild [switch|boot|test|dry]   apply changes safely
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
+  sakura widgets edit|add|remove|get   desktop widgets (Super+Shift+W to edit)
   sakura style list|apply|save|export|import|delete   one-click looks
   sakura cursor list|set|size|color|import|remove     your mouse cursor
   sakura setup [open|done]        the first-login setup wizard
@@ -2200,6 +2400,12 @@ case "${1:-help}" in
     dock)           shift; cmd_dock "$@" ;;
     setup)          shift; cmd_setup "$@" ;;
     style|styles)   shift; cmd_style "$@" ;;
+    widgets|widget) shift; cmd_widgets "$@" ;;
+    media)          cmd_media ;;
+    lyrics)         shift; cmd_lyrics "$@" ;;
+    weather)        shift; cmd_weather "$@" ;;
+    stats)          cmd_stats ;;
+    notes)          shift; cmd_notes "$@" ;;
     cursor|cursors) shift; cmd_cursor "$@" ;;
     timezone|tz)    shift; cmd_timezone "$@" ;;
     language|lang)  shift; cmd_language "$@" ;;

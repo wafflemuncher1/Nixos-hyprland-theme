@@ -1,0 +1,405 @@
+//@ pragma UseQApplication
+// Sakura desktop widgets: glass cards on your wallpaper (behind windows).
+// Layout: ~/.config/hypr/settings.json → "widgets" (written by `sakura widgets`).
+// Super + Shift + W toggles edit mode: drag to move, S/M/L to resize, gear for
+// options, × to remove, + Add widget, Done (or Esc).
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import "widgets"
+
+Scope {
+    id: root
+
+    Connections {
+        target: Quickshell
+        function onReloadCompleted() { Quickshell.inhibitReloadPopup() }
+        function onReloadFailed(errorString) { Quickshell.inhibitReloadPopup() }
+    }
+
+    MatugenColors { id: theme }
+
+    // ------------------------------------------------------------- settings
+    readonly property var defaults: ({ enabled: true, editing: false, items: [
+        { id: "clock", type: "clock", x: 0.04, y: 0.08, size: "m", opts: {} },
+        { id: "nowplaying", type: "nowplaying", x: 0.04, y: 0.66, size: "m", opts: {} },
+        { id: "lyrics", type: "lyrics", x: 0.62, y: 0.6, size: "m", opts: {} }] })
+    property var cfg: defaults
+    readonly property var items: cfg.items || []
+    readonly property bool editing: cfg.editing === true
+    function has(t) { return items.some(i => i.type === t); }
+
+    Process {
+        id: settingsReader
+        command: ["bash", "-c", "cat ~/.config/hypr/settings.json 2>/dev/null || echo '{}'"]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let p = JSON.parse(this.text || "{}");
+                    root.cfg = Object.assign({}, root.defaults, p.widgets || {});
+                } catch (e) {}
+            }
+        }
+    }
+    Process {
+        id: settingsWatcher
+        command: ["bash", "-c", "while [ ! -f ~/.config/hypr/settings.json ]; do sleep 1; done; inotifywait -qq -e modify,close_write,moved_to,delete_self ~/.config/hypr/settings.json"]
+        running: true
+        onExited: { settingsReader.running = false; settingsReader.running = true; running = false; running = true; }
+    }
+    function sakura(args) { Quickshell.execDetached(["sakura"].concat(args)); }
+
+    // ------------------------------------------------------------- media + lyrics
+    property var media: ({ status: "none" })
+    property real mediaAt: 0
+    property real pos: 0
+    property var lyrics: ({ lines: [] })
+    property string lyricsKey: ""
+    readonly property bool wantMedia: cfg.enabled !== false && (has("nowplaying") || has("lyrics"))
+    Process {
+        id: mediaCmd
+        command: ["sakura", "media"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let m = JSON.parse(this.text);
+                    root.media = m; root.mediaAt = Date.now(); root.pos = m.position || 0;
+                    let key = (m.artist || "") + "|" + (m.title || "");
+                    if ((m.status === "playing" || m.status === "paused") && m.title && key !== root.lyricsKey && root.has("lyrics")) {
+                        root.lyricsKey = key;
+                        root.lyrics = { lines: [], loading: true };
+                        lyricsCmd.command = ["sakura", "lyrics", m.artist || "", m.title, m.album || "", String(Math.round(m.length || 0))];
+                        lyricsCmd.running = false; lyricsCmd.running = true;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+    Timer { interval: 1000; repeat: true; running: root.wantMedia; triggeredOnStart: true; onTriggered: if (!mediaCmd.running) mediaCmd.running = true }
+    // smooth position between polls, so lyrics land on time
+    Timer { interval: 100; repeat: true; running: root.wantMedia && root.media.status === "playing"; onTriggered: root.pos = (root.media.position || 0) + (Date.now() - root.mediaAt) / 1000 }
+    Process {
+        id: lyricsCmd
+        stdout: StdioCollector { onStreamFinished: { try { root.lyrics = JSON.parse(this.text); } catch (e) { root.lyrics = { lines: [] }; } } }
+    }
+
+    // ------------------------------------------------------------- weather
+    property var weather: ({})       // "city|units" → data
+    property var weatherQueue: []
+    readonly property var weatherKeys: {
+        let k = [];
+        for (let i of items) if (i.type === "weather" && i.opts && i.opts.city) { let key = i.opts.city + "|" + (i.opts.units || "f"); if (k.indexOf(key) < 0) k.push(key); }
+        return k;
+    }
+    onWeatherKeysChanged: refreshWeather()
+    function refreshWeather() { weatherQueue = weatherKeys.slice(); nextWeather(); }
+    function nextWeather() {
+        if (weatherCmd.running || weatherQueue.length === 0) return;
+        let key = weatherQueue[0]; weatherQueue = weatherQueue.slice(1);
+        weatherCmd.key = key;
+        weatherCmd.command = ["sakura", "weather", key.split("|")[0], key.split("|")[1]];
+        weatherCmd.running = true;
+    }
+    Process {
+        id: weatherCmd
+        property string key: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let w = Object.assign({}, root.weather);
+                try { w[weatherCmd.key] = JSON.parse(this.text); } catch (e) { w[weatherCmd.key] = { error: "Couldn't load weather" }; }
+                root.weather = w;
+            }
+        }
+        onExited: Qt.callLater(root.nextWeather)
+    }
+    Timer { interval: 15 * 60 * 1000; repeat: true; running: root.weatherKeys.length > 0; onTriggered: root.refreshWeather() }
+
+    // ------------------------------------------------------------- stats + notes
+    property var stats: ({})
+    Process { id: statsCmd; command: ["sakura", "stats"]; stdout: StdioCollector { onStreamFinished: { try { root.stats = JSON.parse(this.text); } catch (e) {} } } }
+    Timer { interval: 3000; repeat: true; running: root.has("stats") && root.cfg.enabled !== false; triggeredOnStart: true; onTriggered: if (!statsCmd.running) statsCmd.running = true }
+    property var notes: ({ note: "", todos: [] })
+    Process { id: notesCmd; command: ["sakura", "notes", "get"]; running: true; stdout: StdioCollector { onStreamFinished: { try { root.notes = JSON.parse(this.text); } catch (e) {} } } }
+    function refreshNotes() { notesCmd.running = false; notesCmd.running = true; }
+
+    // ------------------------------------------------------------- sizes
+    readonly property var baseSize: ({
+        clock: [380, 170], nowplaying: [420, 150], lyrics: [460, 240], weather: [360, 200],
+        calendar: [310, 320], stats: [370, 150], notes: [330, 340] })
+    readonly property var sizeK: ({ s: 0.8, m: 1, l: 1.25 })
+    readonly property var typeInfo: [
+        { type: "clock", label: "Clock", icon: "󰥔" }, { type: "nowplaying", label: "Now Playing", icon: "󰎈" },
+        { type: "lyrics", label: "Lyrics", icon: "󰎆" }, { type: "weather", label: "Weather", icon: "󰖕" },
+        { type: "calendar", label: "Calendar", icon: "󰃭" }, { type: "stats", label: "System stats", icon: "󰍛" },
+        { type: "notes", label: "Notes & to-do", icon: "󰎚" }]
+
+    // one row of options in the gear panel
+    component Choice: Row {
+        id: ch
+        property string wid: ""
+        property string label: ""
+        property string key: ""
+        property var choices: []        // [[value, text], …]
+        property string current: ""
+        spacing: 6
+        Text { width: 90; anchors.verticalCenter: parent.verticalCenter; text: ch.label; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.subtext0 }
+        Repeater {
+            model: ch.choices
+            delegate: Rectangle {
+                required property var modelData
+                width: cT.implicitWidth + 16; height: 26; radius: 13
+                color: ch.current === modelData[0] ? theme.pink : Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.8)
+                Text { id: cT; anchors.centerIn: parent; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: ch.current === modelData[0] ? theme.crust : theme.text }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.sakura(["widgets", "opt", ch.wid, ch.key, modelData[0]]) }
+            }
+        }
+    }
+
+    // One widget, drawn the same in normal and edit mode
+    component Host: Loader {
+        id: host
+        property var item: ({})
+        property real sc: 1          // screen scale
+        property bool editing: false
+        readonly property real k: sc * (root.sizeK[item.size] || 1)
+        readonly property var bs: root.baseSize[item.type] || [300, 150]
+        width: bs[0] * k; height: bs[1] * k
+        sourceComponent: ({
+            clock: clockC, nowplaying: npC, lyrics: lyC, weather: weC, calendar: caC, stats: stC, notes: noC
+        })[item.type] || null
+        Component { id: clockC; ClockWidget { c: theme; k: host.k; opts: host.item.opts || {} } }
+        Component { id: npC; NowPlayingWidget { c: theme; k: host.k; opts: host.item.opts || {}; media: root.media; pos: root.pos } }
+        Component { id: lyC; LyricsWidget { c: theme; k: host.k; opts: host.item.opts || {}; media: root.media; lyrics: root.lyrics; pos: root.pos } }
+        Component { id: weC; WeatherWidget { c: theme; k: host.k; opts: host.item.opts || {}; weather: root.weather[(host.item.opts && host.item.opts.city || "") + "|" + (host.item.opts && host.item.opts.units || "f")] || {} } }
+        Component { id: caC; CalendarWidget { c: theme; k: host.k; opts: host.item.opts || {} } }
+        Component { id: stC; StatsWidget { c: theme; k: host.k; opts: host.item.opts || {}; stats: root.stats } }
+        Component { id: noC; NotesWidget { c: theme; k: host.k; opts: host.item.opts || {}; notes: root.notes; editing: host.editing; onChanged: root.refreshNotes() } }
+    }
+
+    // ------------------------------------------------------------- windows
+    Variants {
+        model: Quickshell.screens
+        delegate: Component {
+            Scope {
+                id: perScreen
+                required property var modelData
+                readonly property string primary: Quickshell.screens.length ? Quickshell.screens[0].name : ""
+                readonly property var mine: root.items.filter(i => (i.screen || primary) === modelData.name)
+                Scaler { id: scaler; currentWidth: perScreen.modelData.width; currentHeight: perScreen.modelData.height }
+                readonly property real sc: scaler.s(100) / 100
+                function mediaHidden(it) {
+                    return (it.type === "nowplaying" || it.type === "lyrics") && !(root.media.status === "playing" || root.media.status === "paused");
+                }
+
+                // on the wallpaper, behind windows
+                PanelWindow {
+                    screen: perScreen.modelData
+                    visible: root.cfg.enabled !== false && !root.editing && perScreen.mine.length > 0
+                    WlrLayershell.namespace: "sakura-widgets"
+                    WlrLayershell.layer: WlrLayer.Bottom
+                    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+                    exclusionMode: ExclusionMode.Ignore
+                    anchors { top: true; bottom: true; left: true; right: true }
+                    color: "transparent"
+                    Repeater {
+                        model: perScreen.mine
+                        delegate: Host {
+                            required property var modelData
+                            item: modelData
+                            sc: perScreen.sc
+                            x: Math.min(modelData.x * parent.width, parent.width - width)
+                            y: Math.min(modelData.y * parent.height, parent.height - height)
+                            opacity: perScreen.mediaHidden(modelData) ? 0 : 1
+                            visible: opacity > 0
+                            Behavior on opacity { NumberAnimation { duration: 400 } }
+                        }
+                    }
+                }
+
+                // edit mode: over everything, drag things around
+                PanelWindow {
+                    id: editWin
+                    screen: perScreen.modelData
+                    visible: root.editing
+                    WlrLayershell.namespace: "sakura-widgets-edit"
+                    WlrLayershell.layer: WlrLayer.Overlay
+                    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+                    exclusionMode: ExclusionMode.Ignore
+                    anchors { top: true; bottom: true; left: true; right: true }
+                    color: "transparent"
+                    property string optsFor: ""
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Qt.rgba(0, 0, 0, 0.45)
+                        focus: true
+                        Keys.onEscapePressed: root.sakura(["widgets", "edit", "off"])
+                        // grid dots
+                        Canvas {
+                            anchors.fill: parent; opacity: 0.25
+                            onPaint: { let g = getContext("2d"); g.fillStyle = "#ffffff"; let st = width / 50; for (let x = st; x < width; x += st) for (let y = st; y < height; y += st) g.fillRect(x, y, 1.5, 1.5); }
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: editWin.optsFor = "" }
+                    }
+
+                    Repeater {
+                        model: perScreen.mine
+                        delegate: Item {
+                            id: frame
+                            required property var modelData
+                            property real dx: 0
+                            property real dy: 0
+                            onModelDataChanged: { dx = 0; dy = 0; }
+                            width: host.width; height: host.height
+                            x: Math.max(0, Math.min(modelData.x * editWin.width + dx, editWin.width - width))
+                            y: Math.max(0, Math.min(modelData.y * editWin.height + dy, editWin.height - height))
+
+                            Host { id: host; item: frame.modelData; sc: perScreen.sc; editing: true }
+                            Rectangle {
+                                anchors.fill: parent; anchors.margins: -4
+                                radius: 26 * host.k; color: "transparent"
+                                border.width: 2; border.color: dragMa.pressed || dragMa.containsMouse ? theme.pink : Qt.rgba(1, 1, 1, 0.35)
+                            }
+                            MouseArea {
+                                id: dragMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                property point start
+                                onPressed: m => { start = Qt.point(m.x, m.y); editWin.optsFor = ""; }
+                                onPositionChanged: m => { if (pressed) { frame.dx += m.x - start.x; frame.dy += m.y - start.y; } }
+                                onReleased: {
+                                    // snap to a 1% grid
+                                    let fx = Math.round(frame.x / editWin.width * 100) / 100, fy = Math.round(frame.y / editWin.height * 100) / 100;
+                                    root.sakura(["widgets", "move", frame.modelData.id, String(Math.max(0, Math.min(1, fx))), String(Math.max(0, Math.min(1, fy)))]);
+                                }
+                            }
+                            // controls
+                            Row {
+                                anchors.bottom: parent.top; anchors.bottomMargin: 8
+                                anchors.right: parent.right
+                                spacing: 4
+                                Repeater {
+                                    model: ["s", "m", "l"]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        width: 28; height: 26; radius: 8
+                                        color: frame.modelData.size === modelData ? theme.pink : Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.9)
+                                        Text { anchors.centerIn: parent; text: modelData.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Black; color: frame.modelData.size === modelData ? theme.crust : theme.text }
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.sakura(["widgets", "size", frame.modelData.id, modelData]) }
+                                    }
+                                }
+                                Rectangle {
+                                    visible: ["clock", "weather", "calendar"].indexOf(frame.modelData.type) !== -1
+                                    width: 28; height: 26; radius: 8
+                                    color: editWin.optsFor === frame.modelData.id ? theme.pink : Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.9)
+                                    Text { anchors.centerIn: parent; text: "󰒓"; font.family: "Iosevka Nerd Font"; font.pixelSize: 14; color: editWin.optsFor === frame.modelData.id ? theme.crust : theme.text }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: editWin.optsFor = editWin.optsFor === frame.modelData.id ? "" : frame.modelData.id }
+                                }
+                                Rectangle {
+                                    width: 28; height: 26; radius: 8
+                                    color: xMa.containsMouse ? theme.red : Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.9)
+                                    Text { anchors.centerIn: parent; text: "×"; font.pixelSize: 17; font.weight: Font.Black; color: xMa.containsMouse ? theme.crust : theme.text }
+                                    MouseArea { id: xMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.sakura(["widgets", "remove", frame.modelData.id]) }
+                                }
+                            }
+                            Text {
+                                anchors.bottom: parent.top; anchors.bottomMargin: 12; anchors.left: parent.left
+                                text: (root.typeInfo.find(t => t.type === frame.modelData.type) || {}).label || ""
+                                font.family: "JetBrains Mono"; font.pixelSize: 12; font.weight: Font.Black; color: "#ffffff"
+                            }
+
+                            // options
+                            Rectangle {
+                                visible: editWin.optsFor === frame.modelData.id
+                                z: 10
+                                anchors.top: parent.bottom; anchors.topMargin: 10; anchors.left: parent.left
+                                width: 300; height: optCol.implicitHeight + 24; radius: 14
+                                color: Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.97)
+                                border.width: 1; border.color: Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.4)
+                                MouseArea { anchors.fill: parent }
+                                Column {
+                                    id: optCol
+                                    anchors.fill: parent; anchors.margins: 12
+                                    spacing: 10
+                                    readonly property var o: frame.modelData.opts || {}
+                                    Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "Style"; key: "style"; choices: [["digital", "Digital"], ["analog", "Analog"], ["words", "Words"]]; current: optCol.o.style || "digital" }
+                                    Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "24-hour"; key: "h24"; choices: [["false", "Off"], ["true", "On"]]; current: String(optCol.o.h24 === true) }
+                                    Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "Seconds"; key: "seconds"; choices: [["false", "Off"], ["true", "On"]]; current: String(optCol.o.seconds === true) }
+                                    Choice { wid: frame.modelData.id; visible: frame.modelData.type === "weather"; label: "Units"; key: "units"; choices: [["f", "°F"], ["c", "°C"]]; current: optCol.o.units || "f" }
+                                    Choice { wid: frame.modelData.id; visible: frame.modelData.type === "calendar"; label: "Week starts"; key: "weekStart"; choices: [["sun", "Sunday"], ["mon", "Monday"]]; current: optCol.o.weekStart || "sun" }
+                                    Column {
+                                        visible: frame.modelData.type === "weather"
+                                        spacing: 6
+                                        Text { text: "City (nothing is detected, type it)"; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.subtext0 }
+                                        Rectangle {
+                                            width: 276; height: 32; radius: 9
+                                            color: Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.8)
+                                            border.width: 1; border.color: cityIn.activeFocus ? theme.pink : "transparent"
+                                            TextInput {
+                                                id: cityIn
+                                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                text: optCol.o.city || ""
+                                                maximumLength: 60
+                                                font.family: "JetBrains Mono"; font.pixelSize: 12; color: theme.text
+                                                onAccepted: root.sakura(["widgets", "opt", frame.modelData.id, "city", text.trim()])
+                                            }
+                                        }
+                                        Text { text: "Press Enter to save"; font.family: "JetBrains Mono"; font.pixelSize: 10; color: theme.overlay1 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // toolbar (bottom, so it doesn't cover widgets near the top)
+                    Rectangle {
+                        id: toolbar
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 40
+                        width: tb.implicitWidth + 28; height: 58; radius: 18
+                        color: Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.96)
+                        border.width: 1; border.color: Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.35)
+                        Row {
+                            id: tb
+                            anchors.centerIn: parent
+                            spacing: 8
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Widgets  "; font.family: "JetBrains Mono"; font.pixelSize: 14; font.weight: Font.Black; color: theme.text }
+                            Repeater {
+                                model: root.typeInfo
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: addRow.implicitWidth + 18; height: 36; radius: 11
+                                    color: aMa.containsMouse ? Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.22) : Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.7)
+                                    Row {
+                                        id: addRow
+                                        anchors.centerIn: parent; spacing: 6
+                                        Text { text: modelData.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: 15; color: theme.pink; anchors.verticalCenter: parent.verticalCenter }
+                                        Text { text: modelData.label; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
+                                    }
+                                    MouseArea { id: aMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.sakura(["widgets", "add", modelData.type]) }
+                                }
+                            }
+                            Item { width: 6; height: 1 }
+                            Rectangle {
+                                width: doneT.implicitWidth + 28; height: 36; radius: 11
+                                color: theme.pink
+                                Text { id: doneT; anchors.centerIn: parent; text: "Done"; font.family: "JetBrains Mono"; font.pixelSize: 12; font.weight: Font.Black; color: theme.crust }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.sakura(["widgets", "edit", "off"]) }
+                            }
+                        }
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: toolbar.top; anchors.bottomMargin: 10
+                        text: "Drag to move  ·  S / M / L to resize  ·  gear for options  ·  Esc when done"
+                        font.family: "JetBrains Mono"; font.pixelSize: 12; color: Qt.rgba(1, 1, 1, 0.75)
+                    }
+                }
+            }
+        }
+    }
+}

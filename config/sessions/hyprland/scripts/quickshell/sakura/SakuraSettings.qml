@@ -3099,6 +3099,29 @@ Item {
                                         }
                                         Card {
                                             Layout.fillWidth: true
+                                            title: "Desktop widgets"
+                                            icon: window.iGrid
+                                            tint: window.pink
+                                            subtitle: "Clock, now playing, lyrics, weather, calendar, system stats and notes on your wallpaper. Press Super + Shift + W anywhere to move, resize, add or remove them."
+                                            SettingRow {
+                                                label: "Show widgets"
+                                                Toggle { checked: window.ui.widgetsOn !== false; onToggled: on => { let u = Object.assign({}, window.ui); u.widgetsOn = on; window.ui = u; window.enqueue(["sakura", "widgets", "show", on ? "on" : "off"], null); } }
+                                            }
+                                            Btn {
+                                                Layout.fillWidth: true; primary: true
+                                                label: "Edit widgets on screen"
+                                                icon: window.iGrid
+                                                onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh close; sleep 0.3; sakura widgets edit on"])
+                                            }
+                                            Btn {
+                                                Layout.fillWidth: true
+                                                label: "Reset to the default widgets"
+                                                confirm: true; confirmLabel: "Click again to reset"
+                                                onClicked: window.enqueue(["sakura", "widgets", "reset"], (c) => { if (c === 0) window.toast("Widgets reset"); })
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
                                             title: "Workspaces"
                                             icon: window.iGrid
                                             tint: window.mauve
