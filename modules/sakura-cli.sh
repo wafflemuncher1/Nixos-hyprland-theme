@@ -2069,6 +2069,31 @@ cmd_setup() {
     esac
 }
 
+# ---- language: system language and typing in other languages (need Apply) ----
+LOCALES='en_US es_ES es_MX fr_FR de_DE it_IT pt_BR pt_PT nl_NL pl_PL ru_RU uk_UA tr_TR ar_SA hi_IN ja_JP zh_CN zh_TW ko_KR vi_VN'
+IMES='japanese chinese korean vietnamese'
+cmd_language() {
+    need_dir
+    case "${1:-get}" in
+        get) jq -c '{locale: (.locale // "en_US.UTF-8"), ime: (.ime // [])}' "$JSON" ;;
+        set)
+            local l="${2:-}"; l="${l%.UTF-8}"
+            [[ " $LOCALES " == *" $l "* ]] || die "language: one of $LOCALES"
+            json_edit --arg v "$l.UTF-8" '.locale = $v'
+            echo "language: $l (Apply, then log out and back in)" ;;
+        ime)
+            local l="${2:-}" on="${3:-}"
+            [[ " $IMES " == *" $l "* ]] || die "ime: japanese, chinese, korean or vietnamese"
+            case "$on" in
+                on)  json_edit --arg l "$l" '.ime = (((.ime // []) - [$l]) + [$l])' ;;
+                off) json_edit --arg l "$l" '.ime = ((.ime // []) - [$l])' ;;
+                *) die "usage: sakura language ime <language> on|off" ;;
+            esac
+            echo "$l typing: $on (Apply to use it)" ;;
+        *) die "language: get | set <locale> | ime <language> on|off" ;;
+    esac
+}
+
 # ---- time zone (needs Apply) ------------------------------------------------
 cmd_timezone() {
     case "${1:-get}" in
@@ -2121,6 +2146,7 @@ sakura — Sakura control
   sakura cursor list|set|size|color|import|remove     your mouse cursor
   sakura setup [open|done]        the first-login setup wizard
   sakura timezone get|list|set    your time zone (needs Apply)
+  sakura language set <locale> | ime <lang> on|off   system language / Japanese, Chinese… typing
   sakura rollback                 go back to the previous system
   sakura clean [days]             free up space: delete versions older than N days (14)
   sakura generations              list system versions (JSON)
@@ -2176,6 +2202,7 @@ case "${1:-help}" in
     style|styles)   shift; cmd_style "$@" ;;
     cursor|cursors) shift; cmd_cursor "$@" ;;
     timezone|tz)    shift; cmd_timezone "$@" ;;
+    language|lang)  shift; cmd_language "$@" ;;
     coins)          shift; cmd_coins "$@" ;;
     rebuild)        shift; cmd_rebuild "$@" ;;
     rebuild-status) cmd_rebuild_status ;;
