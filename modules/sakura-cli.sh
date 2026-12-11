@@ -1228,6 +1228,9 @@ cmd_widgets() {
                 units)   [[ "$v" =~ ^(c|f)$ ]] || die "units: c or f"; j="\"$v\"" ;;
                 city)    [[ "$v" =~ ^[[:alpha:][:space:].,\'-]{0,60}$ ]] || die "city: letters only"; j=$(jq -Rn --arg c "$v" '$c') ;;
                 weekStart) [[ "$v" =~ ^(sun|mon)$ ]] || die "weekStart: sun or mon"; j="\"$v\"" ;;
+                textColor|accentColor)
+                    [[ -z "$v" || "$v" =~ ^#[0-9a-fA-F]{6}$ ]] || die "$k: a color like #ffffff, or empty for the theme"; j="\"${v,,}\"" ;;
+                bg) [[ "$v" =~ ^(0|30|55|80|95)$ ]] || die "bg: 0, 30, 55, 80 or 95"; j="$v" ;;
                 *) die "unknown widget setting '$k'" ;;
             esac
             widgets_save --arg i "$1" --arg k "$k" --argjson v "$j" '.items |= map(if .id == $i then .opts[$k] = $v else . end)' ;;

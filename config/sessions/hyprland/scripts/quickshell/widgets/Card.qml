@@ -9,8 +9,9 @@ Rectangle {
     property bool glass: true
     default property alias content: inner.data
     radius: 22 * k
-    color: glass ? Qt.rgba(c.base.r, c.base.g, c.base.b, 0.55) : "transparent"
-    border.width: glass ? 1 : 0
+    readonly property real bgA: c.cardAlpha !== undefined ? c.cardAlpha : 0.55
+    color: glass && bgA > 0 ? Qt.rgba(c.base.r, c.base.g, c.base.b, bgA) : "transparent"
+    border.width: glass && bgA > 0 ? 1 : 0
     border.color: Qt.rgba(c.text.r, c.text.g, c.text.b, 0.08)
     Item {
         id: inner

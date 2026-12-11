@@ -144,7 +144,7 @@ Scope {
         property var choices: []        // [[value, text], …]
         property string current: ""
         spacing: 6
-        Text { width: 90; anchors.verticalCenter: parent.verticalCenter; text: ch.label; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.subtext0 }
+        Text { width: 84; anchors.verticalCenter: parent.verticalCenter; text: ch.label; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.subtext0 }
         Repeater {
             model: ch.choices
             delegate: Rectangle {
@@ -157,25 +157,93 @@ Scope {
         }
     }
 
+    // pick a color for one part of a widget: theme ("Auto"), a swatch, or any hex
+    component ColorRow: Column {
+        id: cr
+        property string wid: ""
+        property string label: ""
+        property string key: ""
+        property string current: ""
+        readonly property var swatches: ["#ffffff", "#e6e6e6", "#1a1a1a", "#000000", "#ff8fb1", "#f5c2e7", "#cba6f7", "#89b4fa", "#00f5d4", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8"]
+        function set(v) { root.sakura(["widgets", "opt", cr.wid, cr.key, v]); }
+        spacing: 6
+        Text { text: cr.label; font.family: "JetBrains Mono"; font.pixelSize: 11; font.weight: Font.Bold; color: theme.subtext0 }
+        Flow {
+            width: 340
+            spacing: 5
+            Rectangle {
+                width: autoT.implicitWidth + 14; height: 22; radius: 11
+                color: cr.current === "" ? theme.pink : Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.8)
+                Text { id: autoT; anchors.centerIn: parent; text: "Auto"; font.family: "JetBrains Mono"; font.pixelSize: 10; font.weight: Font.Bold; color: cr.current === "" ? theme.crust : theme.text }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cr.set("") }
+            }
+            Repeater {
+                model: cr.swatches
+                delegate: Rectangle {
+                    required property var modelData
+                    width: 22; height: 22; radius: 11
+                    color: modelData
+                    border.width: cr.current.toLowerCase() === modelData ? 3 : 1
+                    border.color: cr.current.toLowerCase() === modelData ? theme.pink : Qt.rgba(1, 1, 1, 0.25)
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cr.set(modelData) }
+                }
+            }
+            Rectangle {
+                width: 78; height: 22; radius: 11
+                color: Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.8)
+                border.width: 1; border.color: hexIn.activeFocus ? theme.pink : "transparent"
+                TextInput {
+                    id: hexIn
+                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6
+                    verticalAlignment: TextInput.AlignVCenter
+                    text: cr.current
+                    maximumLength: 7
+                    font.family: "JetBrains Mono"; font.pixelSize: 10; color: theme.text
+                    onAccepted: { let t = text.trim(); if (t !== "" && t[0] !== "#") t = "#" + t; if (t === "" || /^#[0-9a-fA-F]{6}$/.test(t)) cr.set(t); }
+                    Text { visible: !hexIn.text && !hexIn.activeFocus; anchors.verticalCenter: parent.verticalCenter; text: "#hex"; font: hexIn.font; color: theme.overlay1 }
+                }
+            }
+        }
+    }
+
     // One widget, drawn the same in normal and edit mode
     component Host: Loader {
         id: host
         property var item: ({})
         property real sc: 1          // screen scale
         property bool editing: false
+        // Theme colors with this widget's own text / accent / background picks on top
+        readonly property var o: item.opts || {}
+        readonly property var cc: {
+            function hex(v) { return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : ""; }
+            function a(col, al) { return Qt.rgba(col.r, col.g, col.b, al); }
+            let t = hex(o.textColor), ac = hex(o.accentColor);
+            let tc = t !== "" ? Qt.lighter(t, 1.0) : theme.text;
+            let bg = (o.bg === undefined || o.bg === null) ? 55 : Number(o.bg);
+            return {
+                base: theme.base, crust: theme.crust, surface0: theme.surface0, surface1: theme.surface1,
+                mauve: theme.mauve, peach: theme.peach, green: theme.green, red: theme.red, blue: theme.blue,
+                text: tc,
+                subtext0: t !== "" ? a(tc, 0.72) : theme.subtext0,
+                overlay1: t !== "" ? a(tc, 0.55) : theme.overlay1,
+                overlay0: t !== "" ? a(tc, 0.4) : theme.overlay0,
+                pink: ac !== "" ? Qt.lighter(ac, 1.0) : theme.pink,
+                cardAlpha: Math.max(0, Math.min(100, bg)) / 100
+            };
+        }
         readonly property real k: sc * (root.sizeK[item.size] || 1)
         readonly property var bs: root.baseSize[item.type] || [300, 150]
         width: bs[0] * k; height: bs[1] * k
         sourceComponent: ({
             clock: clockC, nowplaying: npC, lyrics: lyC, weather: weC, calendar: caC, stats: stC, notes: noC
         })[item.type] || null
-        Component { id: clockC; ClockWidget { c: theme; k: host.k; opts: host.item.opts || {} } }
-        Component { id: npC; NowPlayingWidget { c: theme; k: host.k; opts: host.item.opts || {}; media: root.media; pos: root.pos } }
-        Component { id: lyC; LyricsWidget { c: theme; k: host.k; opts: host.item.opts || {}; media: root.media; lyrics: root.lyrics; pos: root.pos } }
-        Component { id: weC; WeatherWidget { c: theme; k: host.k; opts: host.item.opts || {}; weather: root.weather[(host.item.opts && host.item.opts.city || "") + "|" + (host.item.opts && host.item.opts.units || "f")] || {} } }
-        Component { id: caC; CalendarWidget { c: theme; k: host.k; opts: host.item.opts || {} } }
-        Component { id: stC; StatsWidget { c: theme; k: host.k; opts: host.item.opts || {}; stats: root.stats } }
-        Component { id: noC; NotesWidget { c: theme; k: host.k; opts: host.item.opts || {}; notes: root.notes; editing: host.editing; onChanged: root.refreshNotes() } }
+        Component { id: clockC; ClockWidget { c: host.cc; k: host.k; opts: host.item.opts || {} } }
+        Component { id: npC; NowPlayingWidget { c: host.cc; k: host.k; opts: host.item.opts || {}; media: root.media; pos: root.pos } }
+        Component { id: lyC; LyricsWidget { c: host.cc; k: host.k; opts: host.item.opts || {}; media: root.media; lyrics: root.lyrics; pos: root.pos } }
+        Component { id: weC; WeatherWidget { c: host.cc; k: host.k; opts: host.item.opts || {}; weather: root.weather[(host.item.opts && host.item.opts.city || "") + "|" + (host.item.opts && host.item.opts.units || "f")] || {} } }
+        Component { id: caC; CalendarWidget { c: host.cc; k: host.k; opts: host.item.opts || {} } }
+        Component { id: stC; StatsWidget { c: host.cc; k: host.k; opts: host.item.opts || {}; stats: root.stats } }
+        Component { id: noC; NotesWidget { c: host.cc; k: host.k; opts: host.item.opts || {}; notes: root.notes; editing: host.editing; onChanged: root.refreshNotes() } }
     }
 
     // ------------------------------------------------------------- windows
@@ -251,6 +319,7 @@ Scope {
                             required property var modelData
                             property real dx: 0
                             property real dy: 0
+                            z: editWin.optsFor === modelData.id ? 100 : 0   // its options panel goes over other widgets
                             onModelDataChanged: { dx = 0; dy = 0; }
                             width: host.width; height: host.height
                             x: Math.max(0, Math.min(modelData.x * editWin.width + dx, editWin.width - width))
@@ -292,7 +361,6 @@ Scope {
                                     }
                                 }
                                 Rectangle {
-                                    visible: ["clock", "weather", "calendar"].indexOf(frame.modelData.type) !== -1
                                     width: 28; height: 26; radius: 8
                                     color: editWin.optsFor === frame.modelData.id ? theme.pink : Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.9)
                                     Text { anchors.centerIn: parent; text: "󰒓"; font.family: "Iosevka Nerd Font"; font.pixelSize: 14; color: editWin.optsFor === frame.modelData.id ? theme.crust : theme.text }
@@ -315,8 +383,10 @@ Scope {
                             Rectangle {
                                 visible: editWin.optsFor === frame.modelData.id
                                 z: 10
-                                anchors.top: parent.bottom; anchors.topMargin: 10; anchors.left: parent.left
-                                width: 300; height: optCol.implicitHeight + 24; radius: 14
+                                readonly property bool above: frame.y + frame.height + height + 20 > editWin.height
+                                y: above ? -height - 44 : frame.height + 10
+                                x: Math.min(0, editWin.width - frame.x - width - 10)
+                                width: 370; height: optCol.implicitHeight + 24; radius: 14
                                 color: Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.97)
                                 border.width: 1; border.color: Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.4)
                                 MouseArea { anchors.fill: parent }
@@ -325,6 +395,9 @@ Scope {
                                     anchors.fill: parent; anchors.margins: 12
                                     spacing: 10
                                     readonly property var o: frame.modelData.opts || {}
+                                    ColorRow { wid: frame.modelData.id; label: "Text color"; key: "textColor"; current: optCol.o.textColor || "" }
+                                    ColorRow { wid: frame.modelData.id; label: "Highlight color"; key: "accentColor"; current: optCol.o.accentColor || "" }
+                                    Choice { wid: frame.modelData.id; label: "Background"; key: "bg"; choices: [["0", "None"], ["30", "Light"], ["55", "Glass"], ["80", "Dark"], ["95", "Solid"]]; current: String(optCol.o.bg === undefined ? 55 : optCol.o.bg) }
                                     Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "Style"; key: "style"; choices: [["digital", "Digital"], ["analog", "Analog"], ["words", "Words"]]; current: optCol.o.style || "digital" }
                                     Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "24-hour"; key: "h24"; choices: [["false", "Off"], ["true", "On"]]; current: String(optCol.o.h24 === true) }
                                     Choice { wid: frame.modelData.id; visible: frame.modelData.type === "clock"; label: "Seconds"; key: "seconds"; choices: [["false", "Off"], ["true", "On"]]; current: String(optCol.o.seconds === true) }
