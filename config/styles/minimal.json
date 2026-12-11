@@ -1,0 +1,39 @@
+{
+  "sakuraStyle": 1,
+  "name": "Minimal",
+  "description": "Square corners, thin borders, no blur or shadows. Fast and clean.",
+  "look": {
+    "gaps_in": 2,
+    "gaps_out": 4,
+    "border_size": 1,
+    "rounding": 0,
+    "blur": false,
+    "blur_size": 6,
+    "inactive_opacity": 100,
+    "shadow": false,
+    "animations": true,
+    "anim_speed": "fast"
+  },
+  "theme": {
+    "mode": "wallpaper",
+    "style": "tonal-spot"
+  },
+  "bar": {
+    "position": "top",
+    "mainColor": "",
+    "accentColor": "",
+    "opacity": 0.95
+  },
+  "dock": {
+    "enabled": false,
+    "mode": "hover",
+    "position": "bottom",
+    "indicators": true
+  },
+  "cursor": {
+    "kind": "sakura",
+    "base": "#000000",
+    "outline": "#ffffff",
+    "size": 24
+  }
+}

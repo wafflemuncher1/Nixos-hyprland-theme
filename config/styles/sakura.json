@@ -1,0 +1,40 @@
+{
+  "sakuraStyle": 1,
+  "name": "Sakura",
+  "description": "Soft pink blossoms: rounded, blurred glass, pink everywhere.",
+  "look": {
+    "gaps_in": 5,
+    "gaps_out": 12,
+    "border_size": 2,
+    "rounding": 14,
+    "blur": true,
+    "blur_size": 7,
+    "inactive_opacity": 94,
+    "shadow": true,
+    "animations": true,
+    "anim_speed": "normal"
+  },
+  "theme": {
+    "mode": "accent",
+    "accent": "#ff8fb1",
+    "style": "tonal-spot"
+  },
+  "bar": {
+    "position": "top",
+    "mainColor": "#2a1f2d",
+    "accentColor": "#ff8fb1",
+    "opacity": 0.85
+  },
+  "dock": {
+    "enabled": true,
+    "mode": "hover",
+    "position": "bottom",
+    "indicators": true
+  },
+  "cursor": {
+    "kind": "sakura",
+    "base": "#ff8fb1",
+    "outline": "#ffffff",
+    "size": 24
+  }
+}

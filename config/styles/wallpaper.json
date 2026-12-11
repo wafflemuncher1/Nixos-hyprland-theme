@@ -1,0 +1,38 @@
+{
+  "sakuraStyle": 1,
+  "name": "Wallpaper",
+  "description": "Everything follows your wallpaper's colors. Sakura's original look.",
+  "look": {
+    "gaps_in": 4,
+    "gaps_out": 4,
+    "border_size": 2,
+    "rounding": 4,
+    "blur": false,
+    "blur_size": 6,
+    "inactive_opacity": 100,
+    "shadow": false,
+    "animations": true,
+    "anim_speed": "normal"
+  },
+  "theme": {
+    "mode": "wallpaper",
+    "style": "tonal-spot"
+  },
+  "bar": {
+    "position": "top",
+    "mainColor": "",
+    "accentColor": "",
+    "opacity": 0.75
+  },
+  "dock": {
+    "enabled": true,
+    "mode": "hover",
+    "position": "bottom",
+    "indicators": true
+  },
+  "cursor": {
+    "kind": "theme",
+    "name": "ArcMidnight-Cursors",
+    "size": 24
+  }
+}

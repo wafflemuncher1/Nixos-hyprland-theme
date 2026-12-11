@@ -740,6 +740,34 @@ Item {
     }
     Timer { interval: 4000; running: window.tab === window.pPhone; repeat: true; onTriggered: window.refreshPhone() }
     FileDialog {
+        id: styleFile
+        title: "Import a Sakura style"
+        nameFilters: ["Sakura styles (*.json)"]
+        onAccepted: {
+            let f = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
+            window.enqueue(["sakura", "style", "import", f], (code, out, err) => {
+                window.toast(code === 0 ? "Style imported, click it to use it" : (err || out).trim().replace(/^sakura: /, ""), code !== 0);
+                window.refreshStyles();
+            });
+        }
+    }
+    FileDialog {
+        id: cursorFile
+        title: "Import a cursor theme"
+        nameFilters: ["Cursor themes (*.zip *.tar.gz *.tgz *.tar.xz *.tar.bz2 *.tar)"]
+        onAccepted: {
+            let f = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
+            window.enqueue(["sakura", "cursor", "import", f], (code, out, err) => {
+                if (code === 0) {
+                    let names = []; try { names = JSON.parse(out); } catch (e) {}
+                    window.toast("Imported " + names.join(", "));
+                    window.refreshCursor();
+                    if (names.length) window.setCursorTheme(names[0]);
+                } else window.toast((err || out).trim().replace(/^sakura: /, ""), true);
+            });
+        }
+    }
+    FileDialog {
         id: phoneFiles
         title: "Send to your phone"
         fileMode: FileDialog.OpenFiles
@@ -819,6 +847,72 @@ Item {
         lookCmd.go(["sakura", "look", "get"], (c, out) => { try { look = JSON.parse(out); } catch (e) {} });
         themeCmd.go(["sakura", "theme", "get"], (c, out) => { try { theme = JSON.parse(out); } catch (e) {} });
     }
+    // ---- Styles & cursor ----
+    property var lookStyles: []
+    property string styleBusy: ""
+    property var cursor: ({ kind: "theme", name: "", size: 24, base: "#ff8fb1", outline: "#ffffff" })
+    property var cursorThemes: []
+    property string cursorSvg: ""
+    property bool cursorBuilding: false
+    property bool savingStyle: false
+    Cmd { id: styleListCmd }
+    Cmd { id: cursorGetCmd }
+    Cmd { id: cursorListCmd }
+    Cmd { id: cursorSvgCmd }
+    function refreshStyles() { styleListCmd.go(["sakura", "style", "list"], (c, out) => { try { lookStyles = JSON.parse(out); } catch (e) {} }); }
+    function refreshCursor() {
+        cursorGetCmd.go(["sakura", "cursor", "get"], (c, out) => { try { cursor = JSON.parse(out); } catch (e) {} });
+        cursorListCmd.go(["sakura", "cursor", "list"], (c, out) => { try { cursorThemes = JSON.parse(out); } catch (e) {} });
+        if (cursorSvg === "") cursorSvgCmd.go(["sakura", "cursor", "preview"], (c, out) => { if (c === 0) cursorSvg = out; });
+    }
+    // the arrow in any two colors, drawn from the same shape the real cursor uses
+    function cursorPreview(base, outline) {
+        if (cursorSvg === "") return "";
+        let svg = cursorSvg.replace(/#00ff00/gi, "@B@").replace(/#0000ff/gi, "@O@").replace(/#ff0000/gi, "@B@")
+                           .replace(/@B@/g, base).replace(/@O@/g, outline);
+        return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+    }
+    function applyStyle(id, name) {
+        styleBusy = id;
+        enqueue(["sakura", "style", "apply", id], (code, out, err) => {
+            styleBusy = "";
+            if (code === 0) toast(out.trim().replace(/^applied /, "Style: "), out.indexOf("(") !== -1);
+            else toast((err || out).trim().replace(/^sakura: /, "") || "Couldn't apply that style", true);
+            refreshLook(); refreshUi(); refreshCursor();
+        });
+    }
+    function saveStyle(name) {
+        if (name.trim() === "") { toast("Give your style a name", true); return; }
+        enqueue(["sakura", "style", "save", name.trim()], (code, out, err) => {
+            if (code === 0) { toast("Saved \"" + name.trim() + "\""); savingStyle = false; refreshStyles(); }
+            else toast((err || out).trim().replace(/^sakura: /, ""), true);
+        });
+    }
+    function exportStyle(id, name) {
+        let dest = Quickshell.env("HOME") + "/Downloads/" + id + ".sakura-style.json";
+        enqueue(["sakura", "style", "export", id, dest], (code, out, err) => {
+            toast(code === 0 ? "Saved to Downloads: " + id + ".sakura-style.json" : (err || out).trim().replace(/^sakura: /, ""), code !== 0);
+        });
+    }
+    function deleteStyle(id) { enqueue(["sakura", "style", "delete", id], (code) => { if (code === 0) toast("Style deleted"); refreshStyles(); }); }
+    function setCursorTheme(name) {
+        enqueue(["sakura", "cursor", "set", name], (code, out, err) => {
+            toast(code === 0 ? "Cursor: " + name : (err || out).trim().replace(/^sakura: /, ""), code !== 0); refreshCursor();
+        });
+    }
+    function setCursorColors(base, outline) {
+        cursorBuilding = true;
+        enqueue(["sakura", "cursor", "color", base, outline], (code, out, err) => {
+            cursorBuilding = false;
+            toast(code === 0 ? "New cursor ready" : (err || out).trim().replace(/^sakura: /, ""), code !== 0); refreshCursor();
+        });
+    }
+    function setCursorSize(n) {
+        let c = Object.assign({}, cursor); c.size = n; cursor = c;
+        enqueue(["sakura", "cursor", "size", String(n)], () => refreshCursor());
+    }
+    function removeCursor(name) { enqueue(["sakura", "cursor", "remove", name], (code, out, err) => { toast(code === 0 ? "Removed " + name : (err || out).trim().replace(/^sakura: /, ""), code !== 0); refreshCursor(); }); }
+
     function refreshUi() {
         uiCmd.go(["sakura", "ui", "get"], (c, out) => { try { ui = JSON.parse(out); } catch (e) {} });
     }
@@ -998,7 +1092,7 @@ Item {
     }
     onTabChanged: {
         activeMode = pageKeys[tab];
-        if (tab === pLook) { refreshLook(); refreshUi(); }
+        if (tab === pLook) { refreshLook(); refreshUi(); refreshStyles(); refreshCursor(); }
         if (tab === pBar) { refreshUi(); refreshMarkets(); }
         if (tab === pMarkets) { refreshMarkets(); refreshUi(); }
         if (tab === pSystem) { refreshLog(); refreshGens(); refreshDisk(); }
@@ -2306,6 +2400,117 @@ Item {
 
                                     Card {
                                         Layout.fillWidth: true
+                                        title: "Styles"
+                                        icon: window.iPalette
+                                        tint: window.pink
+                                        subtitle: "One click sets colors, bar, dock, window look and cursor together. Save your own and share them as a file."
+
+                                        Flow {
+                                            id: styleFlow
+                                            Layout.fillWidth: true
+                                            spacing: window.s(10)
+                                            Repeater {
+                                                model: window.lookStyles
+                                                delegate: Rectangle {
+                                                    id: stile
+                                                    required property var modelData
+                                                    readonly property var st: modelData
+                                                    readonly property color acc: st.theme && st.theme.mode === "accent" ? st.theme.accent : window.pink
+                                                    readonly property color barC: st.bar && st.bar.mainColor ? st.bar.mainColor : window.base
+                                                    readonly property bool busy: window.styleBusy === st.id
+                                                    width: (styleFlow.width - window.s(10) * 2) / 3
+                                                    height: window.s(150)
+                                                    radius: window.s(14)
+                                                    color: stMa.containsMouse ? window.alpha(window.surface1, 0.55) : window.alpha(window.surface0, 0.45)
+                                                    border.width: 1; border.color: stMa.containsMouse ? window.alpha(stile.acc, 0.6) : window.alpha(window.text, 0.06)
+                                                    MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (window.styleBusy === "") window.applyStyle(stile.st.id, stile.st.name) }
+
+                                                    // mini desktop
+                                                    Rectangle {
+                                                        id: mini
+                                                        x: window.s(8); y: window.s(8); width: parent.width - window.s(16); height: window.s(78)
+                                                        radius: window.s(10); clip: true
+                                                        gradient: Gradient {
+                                                            GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(stile.acc, 0.25)) }
+                                                            GradientStop { position: 1; color: window.crust }
+                                                        }
+                                                        Rectangle {   // bar
+                                                            x: window.s(5); width: parent.width - window.s(10); height: window.s(9)
+                                                            y: stile.st.bar && stile.st.bar.position === "bottom" ? parent.height - height - window.s(4) : window.s(4)
+                                                            radius: window.s(3)
+                                                            color: window.alpha(stile.barC, stile.st.bar && stile.st.bar.opacity ? stile.st.bar.opacity : 0.75)
+                                                            Rectangle { anchors.centerIn: parent; width: window.s(16); height: window.s(4); radius: 2; color: stile.st.bar && stile.st.bar.accentColor ? stile.st.bar.accentColor : stile.acc }
+                                                        }
+                                                        Rectangle {   // a window
+                                                            readonly property int g: stile.st.look ? Math.min(14, stile.st.look.gaps_out || 4) : 4
+                                                            x: window.s(10) + g * 0.6; y: window.s(18) + g * 0.3
+                                                            width: parent.width * 0.55; height: parent.height - window.s(32)
+                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
+                                                            color: window.alpha(window.base, stile.st.look && stile.st.look.blur ? 0.7 : 0.95)
+                                                            border.width: Math.max(1, stile.st.look ? Math.min(2, stile.st.look.border_size || 1) : 1)
+                                                            border.color: stile.acc
+                                                        }
+                                                        Rectangle {
+                                                            x: parent.width * 0.62 + window.s(6); y: window.s(18)
+                                                            width: parent.width * 0.33 - window.s(10); height: parent.height - window.s(32)
+                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
+                                                            color: window.alpha(window.base, 0.85)
+                                                            border.width: 1; border.color: window.alpha(window.text, 0.12)
+                                                        }
+                                                        Image {   // the style's cursor
+                                                            visible: stile.st.cursor && stile.st.cursor.kind === "sakura" && window.cursorSvg !== ""
+                                                            x: parent.width * 0.5; y: parent.height * 0.45
+                                                            width: window.s(16); height: width
+                                                            source: visible ? window.cursorPreview(stile.st.cursor.base, stile.st.cursor.outline) : ""
+                                                            sourceSize.width: 64; sourceSize.height: 64
+                                                        }
+                                                    }
+                                                    ColumnLayout {
+                                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: mini.bottom
+                                                        anchors.margins: window.s(9); anchors.topMargin: window.s(7)
+                                                        spacing: window.s(1)
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: window.s(6)
+                                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.busy ? "Applying…" : stile.st.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: stile.busy ? stile.acc : window.text }
+                                                            Text {
+                                                                text: window.iUpload; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                                color: shMa.containsMouse ? stile.acc : window.overlay1
+                                                                MouseArea { id: shMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.exportStyle(stile.st.id, stile.st.name) }
+                                                            }
+                                                            Text {
+                                                                visible: !stile.st.builtin
+                                                                text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                                color: dlMa.containsMouse ? window.red : window.overlay1
+                                                                MouseArea { id: dlMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.deleteStyle(stile.st.id) }
+                                                            }
+                                                        }
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.st.description || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            visible: window.savingStyle
+                                            Field { id: styleName; Layout.fillWidth: true; icon: window.iPalette; placeholder: "Name your style"; onAccepted: window.saveStyle(text) }
+                                            Btn { primary: true; label: "Save"; onClicked: window.saveStyle(styleName.text) }
+                                            Btn { label: "Cancel"; onClicked: window.savingStyle = false }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(8)
+                                            visible: !window.savingStyle
+                                            Btn { Layout.fillWidth: true; label: "Save my current look"; icon: window.iPlus; onClicked: { styleName.text = ""; window.savingStyle = true; styleName.input.forceActiveFocus(); } }
+                                            Btn { Layout.fillWidth: true; label: "Import a style"; icon: window.iUpload; onClicked: styleFile.open() }
+                                        }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "The share icon saves a style to your Downloads folder as a small file anyone can import."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
                                         title: "Colors"
                                         icon: window.iPalette
                                         subtitle: "Your whole desktop (bar, popups, terminal, Discord) is colored from one source."
@@ -2465,6 +2670,108 @@ Item {
                                                 current: window.look.anim_speed || "normal"
                                                 onPicked: key => window.setLook("anim_speed", key)
                                             }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Cursor"
+                                        icon: window.iMouse
+                                        tint: window.pink
+                                        subtitle: "Sakura's own cursor in any colors, any cursor theme you have, or import one (.zip / .tar.gz)."
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(12)
+                                            Rectangle {
+                                                Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56); radius: window.s(14)
+                                                color: window.alpha(window.surface1, 0.6)
+                                                Image {
+                                                    anchors.centerIn: parent
+                                                    width: window.s(34); height: width
+                                                    visible: window.cursor.kind === "sakura" || cursorTabs.current === "sakura"
+                                                    source: window.cursorPreview(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
+                                                    sourceSize.width: 96; sourceSize.height: 96
+                                                }
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    visible: !(window.cursor.kind === "sakura" || cursorTabs.current === "sakura")
+                                                    text: window.iMouse; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(24); color: window.text
+                                                }
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: window.s(2)
+                                                Text { text: window.cursorBuilding ? "Making your cursor…" : (window.cursor.kind === "sakura" ? "Sakura cursor" : (window.cursor.name || "Default")); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.cursorBuilding ? window.pink : window.text }
+                                                Text { text: "Size " + (window.cursor.size || 24); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                            }
+                                            Stepper { value: window.cursor.size || 24; from: 16; to: 64; stepSize: 4; onMoved: v => window.setCursorSize(v) }
+                                        }
+                                        Segmented {
+                                            id: cursorTabs
+                                            property string current: window.cursor.kind === "sakura" ? "sakura" : "themes"
+                                            tint: window.pink
+                                            options: [{ key: "sakura", label: "Sakura cursor" }, { key: "themes", label: "Themes" }]
+                                            onPicked: key => current = key
+                                        }
+                                        ColumnLayout {
+                                            visible: cursorTabs.current === "sakura"
+                                            Layout.fillWidth: true
+                                            spacing: window.s(10)
+                                            ColorPick {
+                                                id: cursorFill
+                                                label: "Fill"
+                                                sub: "the inside of the arrow"
+                                                hex: window.cursor.kind === "sakura" ? (window.cursor.base || "") : ""
+                                                fallback: window.cursor.base || "#ff8fb1"
+                                                swatches: ["#ff8fb1", "#f5c2e7", "#cba6f7", "#89b4fa", "#00f5d4", "#a6e3a1", "#f9e2af", "#ffffff", "#1e1e2e", "#000000"]
+                                                onChosen: h => window.setCursorColors(h || "#ff8fb1", cursorLine.toHex(cursorLine.current))
+                                            }
+                                            ColorPick {
+                                                id: cursorLine
+                                                label: "Outline"
+                                                sub: "the edge, keep it opposite to the fill"
+                                                hex: window.cursor.kind === "sakura" ? (window.cursor.outline || "") : ""
+                                                fallback: window.cursor.outline || "#ffffff"
+                                                swatches: ["#ffffff", "#000000", "#1e1e2e", "#ff8fb1", "#89b4fa", "#00f5d4"]
+                                                onChosen: h => window.setCursorColors(cursorFill.toHex(cursorFill.current), h || "#ffffff")
+                                            }
+                                            Btn {
+                                                visible: window.cursor.kind !== "sakura"
+                                                Layout.fillWidth: true; primary: true
+                                                label: window.cursorBuilding ? "Making it" : "Use the Sakura cursor"
+                                                busy: window.cursorBuilding
+                                                onClicked: window.setCursorColors(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            visible: cursorTabs.current === "themes"
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: window.cursorThemes
+                                                delegate: Rectangle {
+                                                    id: ctRow
+                                                    required property var modelData
+                                                    readonly property bool sel: window.cursor.kind !== "sakura" && window.cursor.name === modelData.name
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: window.s(38); radius: window.s(10)
+                                                    color: sel ? window.alpha(window.pink, 0.14) : (ctMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+                                                    border.width: 1; border.color: sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+                                                    MouseArea { id: ctMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCursorTheme(ctRow.modelData.name) }
+                                                    RowLayout {
+                                                        anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(12)
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: ctRow.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                        Text { visible: ctRow.modelData.mine; text: "imported"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
+                                                        Text {
+                                                            visible: ctRow.modelData.mine && !ctRow.sel
+                                                            text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                            color: crx.containsMouse ? window.red : window.overlay1
+                                                            MouseArea { id: crx; anchors.fill: parent; anchors.margins: -window.s(5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeCursor(ctRow.modelData.name) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Btn { Layout.fillWidth: true; label: "Import a cursor theme"; icon: window.iUpload; onClicked: cursorFile.open() }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Find cursor themes on sites like gnome-look.org (XCursor themes). Download the .zip or .tar.gz and import it here."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
                                         }
                                     }
 

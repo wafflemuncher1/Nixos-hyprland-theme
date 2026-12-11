@@ -60,6 +60,9 @@ in
     pkgs.wireguard-tools  # wg: VPN status
     pkgs.hyprsunset       # night light (Display & Power)
     pkgs.brightnessctl    # brightness slider
+    pkgs.librsvg          # rsvg-convert: draws the Sakura cursor in your colors
+    pkgs.xcursorgen       # packs it into a cursor theme
+    pkgs.unzip            # importing cursor themes from .zip
   ];
 
   # ── Phone Link ─────────────────────────────────────────────────────
