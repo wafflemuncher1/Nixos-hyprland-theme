@@ -31,12 +31,28 @@
   ],
   "ui": {
     "theme": {
+      "mode": "accent",
       "accent": "#89b4fa",
-      "mode": "wallpaper",
-      "style": "expressive"
+      "style": "tonal-spot"
     },
     "look": {
-      "anim_speed": "normal"
+      "gaps_in": 4,
+      "gaps_out": 10,
+      "border_size": 2,
+      "rounding": 10,
+      "blur": true,
+      "blur_size": 8,
+      "inactive_opacity": 90,
+      "shadow": true,
+      "animations": true,
+      "anim_speed": "relaxed"
+    },
+    "cursor": {
+      "size": 24,
+      "kind": "sakura",
+      "name": "Sakura-Cursors-1e1e2e-89b4fa",
+      "base": "#1e1e2e",
+      "outline": "#89b4fa"
     }
   },
   "power": {
