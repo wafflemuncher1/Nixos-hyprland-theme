@@ -21,8 +21,8 @@
   "coins": [
     "bitcoin",
     "ethereum",
-    "solana",
     "monero",
+    "solana",
     "ripple",
     "dogecoin",
     "cardano",
@@ -40,7 +40,7 @@
     }
   },
   "power": {
-    "lid": "lock",
+    "lid": "suspend",
     "idle": {
       "lock": 0,
       "screen": 0
