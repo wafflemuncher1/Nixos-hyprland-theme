@@ -120,6 +120,7 @@ Item {
     readonly property string iBell:    ic(0xF009A)
     readonly property string iShield:  ic(0xF0565)
     readonly property string iShieldOff: ic(0xF099E)
+    readonly property string iGlobe:   ic(0xF01E7)
     readonly property string iDns:     ic(0xF01FA)
     readonly property string iIncognito: ic(0xF05F9)
     readonly property string iLan:     ic(0xF0317)
@@ -847,6 +848,41 @@ Item {
         lookCmd.go(["sakura", "look", "get"], (c, out) => { try { look = JSON.parse(out); } catch (e) {} });
         themeCmd.go(["sakura", "theme", "get"], (c, out) => { try { theme = JSON.parse(out); } catch (e) {} });
     }
+    // ---- Language ----
+    property var language: ({ locale: "en_US.UTF-8", ime: [] })
+    Cmd { id: langCmd }
+    readonly property var localeList: [
+        ["en_US", "English"], ["es_ES", "Español"], ["es_MX", "Español (México)"], ["fr_FR", "Français"],
+        ["de_DE", "Deutsch"], ["it_IT", "Italiano"], ["pt_BR", "Português (Brasil)"], ["pt_PT", "Português"],
+        ["nl_NL", "Nederlands"], ["pl_PL", "Polski"], ["ru_RU", "Русский"], ["uk_UA", "Українська"],
+        ["tr_TR", "Türkçe"], ["ar_SA", "العربية"], ["hi_IN", "हिन्दी"], ["ja_JP", "日本語"],
+        ["zh_CN", "中文 (简体)"], ["zh_TW", "中文 (繁體)"], ["ko_KR", "한국어"], ["vi_VN", "Tiếng Việt"]]
+    readonly property var imeList: [
+        { key: "japanese", label: "Japanese", native: "日本語", layout: "jp" },
+        { key: "chinese", label: "Chinese (Pinyin)", native: "中文", layout: "cn" },
+        { key: "korean", label: "Korean", native: "한국어", layout: "kr" },
+        { key: "vietnamese", label: "Vietnamese", native: "Tiếng Việt", layout: "vn" }]
+    // layouts you added that only work with an input method you haven't turned on
+    readonly property var imeMissing: imeList.filter(m => layoutCodes.indexOf(m.layout) !== -1 && (language.ime || []).indexOf(m.key) === -1)
+    function refreshLanguage() { langCmd.go(["sakura", "language", "get"], (c, out) => { try { language = JSON.parse(out); } catch (e) {} }); }
+    function setLocale(code, name) {
+        let l = Object.assign({}, language); l.locale = code + ".UTF-8"; language = l;
+        enqueue(["sakura", "language", "set", code], (c, out, err) => {
+            toast(c === 0 ? name + ": Apply, then log out and back in" : (err || out).trim().replace(/^sakura: /, ""), c !== 0);
+            refreshLanguage(); refreshStatus();
+        });
+    }
+    function setIme(key, on) {
+        let l = Object.assign({}, language), list = (l.ime || []).filter(x => x !== key);
+        if (on) list.push(key);
+        l.ime = list; language = l;
+        enqueue(["sakura", "language", "ime", key, on ? "on" : "off"], (c, out, err) => {
+            if (c !== 0) toast((err || out).trim().replace(/^sakura: /, ""), true);
+            else toast(on ? "Apply to start typing it (switch with Ctrl + Space)" : "Turned off after you Apply");
+            refreshLanguage(); refreshStatus();
+        });
+    }
+
     // ---- Styles & cursor ----
     property var lookStyles: []
     property string styleBusy: ""
@@ -1100,7 +1136,7 @@ Item {
         if (tab === pProfile) refreshAvatars();
         if (tab === pHome) refreshSys();
         if (tab === pNetwork) { refreshNet(); refreshSecrets(); }
-        if (tab === pKeyboard) refreshKeyboard();
+        if (tab === pKeyboard) { refreshKeyboard(); refreshLanguage(); }
         if (tab === pDisplay) refreshDisplay();
         if (tab === pLibrary) { refreshCatalog(); refreshApps(); }
         if (tab === pApps) { refreshCatalog(); refreshApps(); refreshInstalled(); }
@@ -3589,6 +3625,59 @@ Item {
                                                 options: [{ key: "alt_shift", label: "Alt+Shift" }, { key: "ctrl_shift", label: "Ctrl+Shift" }, { key: "caps", label: "Caps" }]
                                                 current: window.input["switch"]
                                                 onPicked: key => window.setInput("switch", key)
+                                            }
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Language"
+                                        icon: window.iGlobe
+                                        tint: window.pink
+                                        subtitle: "Apps and menus in your language (Sakura's own settings stay in English for now), and typing Japanese, Chinese, Korean or Vietnamese. These need Apply."
+
+                                        Rectangle {
+                                            visible: window.imeMissing.length > 0
+                                            Layout.fillWidth: true
+                                            implicitHeight: imeTip.implicitHeight + window.s(18); radius: window.s(10)
+                                            color: window.alpha(window.peach, 0.12); border.width: 1; border.color: window.alpha(window.peach, 0.35)
+                                            Text {
+                                                id: imeTip
+                                                anchors.fill: parent; anchors.margins: window.s(9)
+                                                wrapMode: Text.WordWrap
+                                                text: "The " + window.imeMissing.map(m => m.label.split(" ")[0]).join(" / ") + " keyboard layout only changes a few keys. To type actual "
+                                                      + window.imeMissing.map(m => m.native).join(" / ") + " characters, turn it on below."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
+                                            }
+                                        }
+
+                                        Text { text: "SYSTEM LANGUAGE"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: window.localeList
+                                                delegate: Rectangle {
+                                                    id: loc
+                                                    required property var modelData
+                                                    readonly property bool sel: String(window.language.locale || "en_US.UTF-8").indexOf(modelData[0]) === 0
+                                                    height: window.s(30); width: locT.implicitWidth + window.s(20); radius: height / 2
+                                                    color: sel ? window.alpha(window.pink, 0.22) : (locMa.containsMouse ? window.alpha(window.surface1, 0.6) : window.alpha(window.surface0, 0.5))
+                                                    border.width: 1; border.color: sel ? window.alpha(window.pink, 0.6) : "transparent"
+                                                    Text { id: locT; anchors.centerIn: parent; text: loc.modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: loc.sel ? Font.Black : Font.Normal; color: loc.sel ? window.pink : window.text }
+                                                    MouseArea { id: locMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!loc.sel) window.setLocale(loc.modelData[0], loc.modelData[1]) }
+                                                }
+                                            }
+                                        }
+
+                                        Text { Layout.topMargin: window.s(6); text: "TYPE IN"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                        Repeater {
+                                            model: window.imeList
+                                            delegate: SettingRow {
+                                                required property var modelData
+                                                label: modelData.label + "  " + modelData.native
+                                                sub: (window.language.ime || []).indexOf(modelData.key) !== -1 ? "Switch to it with Ctrl + Space" : ""
+                                                Toggle { checked: (window.language.ime || []).indexOf(modelData.key) !== -1; onToggled: on => window.setIme(modelData.key, on) }
                                             }
                                         }
                                     }

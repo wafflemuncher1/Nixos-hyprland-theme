@@ -47,6 +47,20 @@ let
       (builtins.readFile ./sakura-cli.sh)
   );
 
+  # ── Typing in other languages ────────────────────────────────────
+  # A keyboard layout alone can't type Japanese, Chinese or Korean: those
+  # need an input method (fcitx5) that turns keys into characters.
+  imeAddons = {
+    japanese = pkgs.fcitx5-mozc;
+    chinese = pkgs.qt6Packages.fcitx5-chinese-addons;
+    korean = pkgs.fcitx5-hangul;
+    vietnamese = pkgs.qt6Packages.fcitx5-unikey;
+  };
+  imeNames = { japanese = "mozc"; chinese = "pinyin"; korean = "hangul"; vietnamese = "unikey"; };
+  ime = lib.filter (l: lib.hasAttr l imeAddons) (get [ "ime" ] [ ]);
+  locale = get [ "locale" ] "en_US.UTF-8";
+  cjk = ime != [ ] || builtins.elem (builtins.substring 0 2 locale) [ "ja" "zh" "ko" ];
+
   macModes = [ "preserve" "stable" "random" ];
   mac = get [ "network" "mac" ] "preserve";
 in
@@ -64,6 +78,30 @@ in
     pkgs.xcursorgen       # packs it into a cursor theme
     pkgs.unzip            # importing cursor themes from .zip
   ];
+
+  # ── Language ───────────────────────────────────────────────────────
+  # Menus and apps in your language (Settings → Keyboard & Input).
+  i18n.defaultLocale = lib.mkOverride 90 locale;
+  i18n.extraLocaleSettings = lib.mkOverride 90 (lib.genAttrs [
+    "LC_ADDRESS" "LC_IDENTIFICATION" "LC_MEASUREMENT" "LC_MONETARY" "LC_NAME"
+    "LC_NUMERIC" "LC_PAPER" "LC_TELEPHONE" "LC_TIME"
+  ] (_: locale));
+
+  # Japanese / Chinese / Korean / Vietnamese typing. Switch between your
+  # keyboard and these with Ctrl + Space.
+  i18n.inputMethod = lib.mkIf (ime != [ ]) {
+    enable = true;
+    type = "fcitx5";
+    fcitx5.waylandFrontend = true;
+    fcitx5.addons = map (l: imeAddons.${l}) ime ++ [ pkgs.fcitx5-gtk ];
+    fcitx5.settings.inputMethod = {
+      GroupOrder."0" = "Default";
+      "Groups/0" = { Name = "Default"; "Default Layout" = "us"; DefaultIM = imeNames.${builtins.head ime}; };
+      "Groups/0/Items/0".Name = "keyboard-us";
+    } // lib.listToAttrs (lib.imap1 (i: l: lib.nameValuePair "Groups/0/Items/${toString i}" { Name = imeNames.${l}; }) ime);
+  };
+  # Fonts so those languages show up instead of boxes
+  fonts.packages = lib.mkIf cjk [ pkgs.noto-fonts-cjk-sans ];
 
   # ── Phone Link ─────────────────────────────────────────────────────
   # KDE Connect: phone notifications, shared clipboard, send files, find my
