@@ -36,5 +36,10 @@
     "base": "#0b0b0f",
     "outline": "#00f5d4",
     "size": 24
+  },
+  "widgets": {
+    "textColor": "#ffffff",
+    "accentColor": "#00f5d4",
+    "bg": 80
   }
 }

@@ -107,6 +107,7 @@ Item {
     readonly property string iBolt:    ic(0xF140B)
     readonly property string iMouse:   ic(0xF037D)
     readonly property string iRocket:  ic(0xF14DE)
+    readonly property string iDrop:    ic(0xF058C)
     readonly property string iSun:     ic(0xF05A8)
     readonly property string iLaptop:  ic(0xF0322)
     readonly property string iMail:    ic(0xF01EE)
@@ -297,8 +298,8 @@ Item {
           sub: "Your name, picture and GitHub identity. Kept private on this computer.",
           keys: "profile me name avatar picture photo lock screen github git email username" },
         { title: "Appearance", icon: iPalette, group: "LOOK",
-          sub: "Colors, size, window gaps, rounding, blur and animations. Changes show instantly.",
-          keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed" },
+          sub: "Styles, colors, windows, see-through, cursor and motion. Changes show instantly.",
+          keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed styles themes saved cursor dim see-through transparent widgets bar color picker border color" },
         { title: "Bar & Dock", icon: iBar,    group: "LOOK",
           sub: "Your bar's colors and position, the dock, and what shows in them. Changes show instantly.",
           keys: "bar topbar top bottom panel position color colour main accent secondary picker opacity transparency clock time 24 hour seconds workspaces media music vpn crypto ticker modules dock taskbar apps most used running open hover pinned launcher" },
@@ -885,6 +886,22 @@ Item {
 
     // ---- Styles & cursor ----
     property var lookStyles: []
+    property int lookTab: 0
+    readonly property var lookTabs: [
+        { label: "Styles", icon: iPalette, hint: "Switch your whole desktop in one click: colors, bar, dock, widgets, windows and cursor. Save your own setup as a style too." },
+        { label: "Colors", icon: iDrop, hint: "Pick colors for everything. \"Use theme\" puts a color back to match your wallpaper." },
+        { label: "Windows", icon: iWindow, hint: "How windows sit on your screen." },
+        { label: "See-through", icon: iBlur, hint: "How see-through the bar, widgets and windows are." },
+        { label: "Cursor", icon: iMouse, hint: "Your mouse pointer." },
+        { label: "Motion", icon: iMotion, hint: "Animations and the Sakura intro." }]
+    property var widgetLook: ({})
+    readonly property var widgetBgOptions: [{ key: "0", label: "None" }, { key: "30", label: "Light" }, { key: "55", label: "Glass" }, { key: "80", label: "Dark" }, { key: "95", label: "Solid" }]
+    Cmd { id: widgetLookCmd }
+    function refreshWidgetLook() { widgetLookCmd.go(["sakura", "widgets", "get"], (c, out) => { try { widgetLook = JSON.parse(out).look || {}; } catch (e) {} }); }
+    function setWidgetLook(k, v) {
+        let w = Object.assign({}, widgetLook); w[k] = v; widgetLook = w;
+        enqueue(["sakura", "widgets", "look", k, String(v)], (code, out, err) => { if (code !== 0) { toast((err || out).trim().replace(/^sakura: /, ""), true); refreshWidgetLook(); } });
+    }
     property string styleBusy: ""
     property var cursor: ({ kind: "theme", name: "", size: 24, base: "#ff8fb1", outline: "#ffffff" })
     property var cursorThemes: []
@@ -914,7 +931,7 @@ Item {
             styleBusy = "";
             if (code === 0) toast(out.trim().replace(/^applied /, "Style: "), out.indexOf("(") !== -1);
             else toast((err || out).trim().replace(/^sakura: /, "") || "Couldn't apply that style", true);
-            refreshLook(); refreshUi(); refreshCursor();
+            refreshLook(); refreshUi(); refreshCursor(); refreshStyles(); refreshWidgetLook();
         });
     }
     function saveStyle(name) {
@@ -966,7 +983,11 @@ Item {
         let l = Object.assign({}, look); l[k] = v; look = l;          // show it right away
         enqueue(["sakura", "look", "set", k, String(v)], (code) => { if (code !== 0) refreshLook(); });
     }
-    function resetLook() { enqueue(["sakura", "look", "reset"], () => { refreshLook(); toast("Back to the default look"); }); }
+    function resetLook() {
+        enqueue(["sakura", "look", "reset"], () => { refreshLook(); toast("Back to the default look"); });
+        ["textColor", "accentColor"].forEach(k => enqueue(["sakura", "widgets", "look", k, ""], null));
+        enqueue(["sakura", "widgets", "look", "bg", "55"], () => refreshWidgetLook());
+    }
     function setTheme(kind, v) {
         let t = Object.assign({}, theme);
         if (kind === "accent") { t.accent = v; t.mode = "accent"; } else t[kind] = v;
@@ -1128,7 +1149,7 @@ Item {
     }
     onTabChanged: {
         activeMode = pageKeys[tab];
-        if (tab === pLook) { refreshLook(); refreshUi(); refreshStyles(); refreshCursor(); }
+        if (tab === pLook) { refreshLook(); refreshUi(); refreshStyles(); refreshCursor(); refreshWidgetLook(); }
         if (tab === pBar) { refreshUi(); refreshMarkets(); }
         if (tab === pMarkets) { refreshMarkets(); refreshUi(); }
         if (tab === pSystem) { refreshLog(); refreshGens(); refreshDisk(); }
@@ -1588,6 +1609,7 @@ Item {
         property var swatches: []
         property bool open: false
         property string draft: ""
+        property string resetLabel: "Use theme"
         property real hh: 0
         property real ss: 0
         property real vv: 0
@@ -1744,10 +1766,117 @@ Item {
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Btn { label: "Use theme"; enabled: cp.hex !== "" || cp.draft !== ""; onClicked: { cp.draft = ""; cp.chosen(""); } }
+                Btn { label: cp.resetLabel; enabled: cp.hex !== "" || cp.draft !== ""; onClicked: { cp.draft = ""; cp.chosen(""); } }
             }
         }
     }
+
+    // a page on the Appearance screen: scrolls, and lays cards out in 2 columns when there's room
+    component LookPage: Flickable {
+        id: lp
+        default property alias content: lpGrid.data
+        property bool oneColumn: false
+        contentWidth: width
+        contentHeight: lpGrid.implicitHeight + window.s(8)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        GridLayout {
+            id: lpGrid
+            width: lp.width - window.s(8)
+            columns: lp.oneColumn || lp.width < window.s(820) ? 1 : 2
+            columnSpacing: window.s(14)
+            rowSpacing: window.s(14)
+        }
+    }
+
+    // one style in the Styles tab: a mini desktop preview, click to use it
+    component StyleTile: Rectangle {
+                                                    id: stile
+                                                                                                        property var st: ({})
+    property real tileW: 200
+                                                    readonly property color acc: st.theme && st.theme.mode === "accent" ? st.theme.accent : window.pink
+                                                    readonly property color barC: st.bar && st.bar.mainColor ? st.bar.mainColor : window.base
+                                                    readonly property bool busy: window.styleBusy === st.id
+                                                    width: tileW
+                                                    height: window.s(150)
+                                                    radius: window.s(14)
+                                                    color: stMa.containsMouse ? window.alpha(window.surface1, 0.55) : window.alpha(window.surface0, 0.45)
+                                                    border.width: stile.st.active ? 2 : 1
+    border.color: stile.st.active ? stile.acc : (stMa.containsMouse ? window.alpha(stile.acc, 0.6) : window.alpha(window.text, 0.06))
+                                                    MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (window.styleBusy === "") window.applyStyle(stile.st.id, stile.st.name) }
+
+                                                    // mini desktop
+                                                    Rectangle {
+                                                        id: mini
+                                                        x: window.s(8); y: window.s(8); width: parent.width - window.s(16); height: window.s(78)
+                                                        radius: window.s(10); clip: true
+                                                        gradient: Gradient {
+                                                            GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(stile.acc, 0.25)) }
+                                                            GradientStop { position: 1; color: window.crust }
+                                                        }
+                                                        Rectangle {   // bar
+                                                            x: window.s(5); width: parent.width - window.s(10); height: window.s(9)
+                                                            y: stile.st.bar && stile.st.bar.position === "bottom" ? parent.height - height - window.s(4) : window.s(4)
+                                                            radius: window.s(3)
+                                                            color: window.alpha(stile.barC, stile.st.bar && stile.st.bar.opacity ? stile.st.bar.opacity : 0.75)
+                                                            Rectangle { anchors.centerIn: parent; width: window.s(16); height: window.s(4); radius: 2; color: stile.st.bar && stile.st.bar.accentColor ? stile.st.bar.accentColor : stile.acc }
+                                                        }
+                                                        Rectangle {   // a window
+                                                            readonly property int g: stile.st.look ? Math.min(14, stile.st.look.gaps_out || 4) : 4
+                                                            x: window.s(10) + g * 0.6; y: window.s(18) + g * 0.3
+                                                            width: parent.width * 0.55; height: parent.height - window.s(32)
+                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
+                                                            color: window.alpha(window.base, stile.st.look && stile.st.look.blur ? 0.7 : 0.95)
+                                                            border.width: Math.max(1, stile.st.look ? Math.min(2, stile.st.look.border_size || 1) : 1)
+                                                            border.color: stile.acc
+                                                        }
+                                                        Rectangle {
+                                                            x: parent.width * 0.62 + window.s(6); y: window.s(18)
+                                                            width: parent.width * 0.33 - window.s(10); height: parent.height - window.s(32)
+                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
+                                                            color: window.alpha(window.base, 0.85)
+                                                            border.width: 1; border.color: window.alpha(window.text, 0.12)
+                                                        }
+                                                        Rectangle {   // a desktop widget
+                                                            readonly property var w: stile.st.widgets || ({})
+                                                            x: parent.width * 0.64; y: parent.height - height - window.s(10)
+                                                            width: parent.width * 0.28; height: window.s(18); radius: window.s(5)
+                                                            color: window.alpha(window.base, (w.bg === undefined ? 55 : w.bg) / 100)
+                                                            Rectangle { x: window.s(4); anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.45; height: window.s(4); radius: 2; color: parent.w.textColor || window.text }
+                                                            Rectangle { anchors.right: parent.right; anchors.rightMargin: window.s(4); anchors.verticalCenter: parent.verticalCenter; width: window.s(6); height: width; radius: width / 2; color: parent.w.accentColor || stile.acc }
+                                                        }
+                                                        Image {   // the style's cursor
+                                                            visible: stile.st.cursor && stile.st.cursor.kind === "sakura" && window.cursorSvg !== ""
+                                                            x: parent.width * 0.5; y: parent.height * 0.45
+                                                            width: window.s(16); height: width
+                                                            source: visible ? window.cursorPreview(stile.st.cursor.base, stile.st.cursor.outline) : ""
+                                                            sourceSize.width: 64; sourceSize.height: 64
+                                                        }
+                                                    }
+                                                    ColumnLayout {
+                                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: mini.bottom
+                                                        anchors.margins: window.s(9); anchors.topMargin: window.s(7)
+                                                        spacing: window.s(1)
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: window.s(6)
+                                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.busy ? "Applying…" : (stile.st.active ? "✓ " : "") + stile.st.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: stile.busy ? stile.acc : window.text }
+                                                            Text {
+                                                                text: window.iUpload; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                                color: shMa.containsMouse ? stile.acc : window.overlay1
+                                                                MouseArea { id: shMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.exportStyle(stile.st.id, stile.st.name) }
+                                                            }
+                                                            Text {
+                                                                visible: !stile.st.builtin
+                                                                text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                                color: dlMa.containsMouse ? window.red : window.overlay1
+                                                                MouseArea { id: dlMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.deleteStyle(stile.st.id) }
+                                                            }
+                                                        }
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.st.description || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
+                                                    }
+                                                }
 
     component Empty: ColumnLayout {
         id: em
@@ -2412,145 +2541,141 @@ Item {
                         }
 
                         // =====================================================
-                        // APPEARANCE
+                        // APPEARANCE  (tabs: Styles · Colors · Windows · See-through · Cursor · Motion)
                         // =====================================================
-                        RowLayout {
+                        ColumnLayout {
                             anchors.fill: parent
-                            spacing: window.s(16)
+                            spacing: window.s(12)
                             visible: window.tab === window.pLook
 
-                            Flickable {
-                                id: lookLeftFlick
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: window.s(6)
+                                Repeater {
+                                    model: window.lookTabs
+                                    delegate: Rectangle {
+                                        id: ltab
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool sel: window.lookTab === index
+                                        Layout.preferredHeight: window.s(36)
+                                        Layout.preferredWidth: ltRow.implicitWidth + window.s(26)
+                                        radius: height / 2
+                                        color: sel ? window.pink : (ltMa.containsMouse ? window.alpha(window.pink, 0.16) : window.alpha(window.surface0, 0.5))
+                                        border.width: 1; border.color: sel ? window.pink : window.alpha(window.text, 0.06)
+                                        Behavior on color { ColorAnimation { duration: 140 } }
+                                        Row {
+                                            id: ltRow
+                                            anchors.centerIn: parent
+                                            spacing: window.s(7)
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: ltab.sel ? window.crust : window.subtext0 }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: ltab.sel ? window.crust : window.text }
+                                        }
+                                        MouseArea { id: ltMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.lookTab = ltab.index }
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                Btn { label: "Reset all"; icon: window.iRestore; tint: window.red; confirm: true; confirmLabel: "Click again to reset"; onClicked: window.resetLook() }
+                            }
+                            Text {
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                text: (window.lookTabs[window.lookTab] || {}).hint || ""
+                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                            }
+
+                            StackLayout {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: lookLeft.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                currentIndex: window.lookTab
 
-                                ColumnLayout {
-                                    id: lookLeft
-                                    width: lookLeftFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
+                                // ---------------- STYLES ----------------
+                                LookPage {
+                                    id: stylesPage
+                                    oneColumn: true
                                     Card {
                                         Layout.fillWidth: true
-                                        title: "Styles"
+                                        title: "Sakura styles"
                                         icon: window.iPalette
                                         tint: window.pink
-                                        subtitle: "One click sets colors, bar, dock, window look and cursor together. Save your own and share them as a file."
-
+                                        subtitle: "Ready-made looks. Click one to use it."
                                         Flow {
-                                            id: styleFlow
+                                            id: builtinFlow
                                             Layout.fillWidth: true
                                             spacing: window.s(10)
+                                            readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
                                             Repeater {
-                                                model: window.lookStyles
-                                                delegate: Rectangle {
-                                                    id: stile
+                                                model: window.lookStyles.filter(x => x.builtin)
+                                                delegate: StyleTile {
                                                     required property var modelData
-                                                    readonly property var st: modelData
-                                                    readonly property color acc: st.theme && st.theme.mode === "accent" ? st.theme.accent : window.pink
-                                                    readonly property color barC: st.bar && st.bar.mainColor ? st.bar.mainColor : window.base
-                                                    readonly property bool busy: window.styleBusy === st.id
-                                                    width: (styleFlow.width - window.s(10) * 2) / 3
-                                                    height: window.s(150)
-                                                    radius: window.s(14)
-                                                    color: stMa.containsMouse ? window.alpha(window.surface1, 0.55) : window.alpha(window.surface0, 0.45)
-                                                    border.width: 1; border.color: stMa.containsMouse ? window.alpha(stile.acc, 0.6) : window.alpha(window.text, 0.06)
-                                                    MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (window.styleBusy === "") window.applyStyle(stile.st.id, stile.st.name) }
-
-                                                    // mini desktop
-                                                    Rectangle {
-                                                        id: mini
-                                                        x: window.s(8); y: window.s(8); width: parent.width - window.s(16); height: window.s(78)
-                                                        radius: window.s(10); clip: true
-                                                        gradient: Gradient {
-                                                            GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(stile.acc, 0.25)) }
-                                                            GradientStop { position: 1; color: window.crust }
-                                                        }
-                                                        Rectangle {   // bar
-                                                            x: window.s(5); width: parent.width - window.s(10); height: window.s(9)
-                                                            y: stile.st.bar && stile.st.bar.position === "bottom" ? parent.height - height - window.s(4) : window.s(4)
-                                                            radius: window.s(3)
-                                                            color: window.alpha(stile.barC, stile.st.bar && stile.st.bar.opacity ? stile.st.bar.opacity : 0.75)
-                                                            Rectangle { anchors.centerIn: parent; width: window.s(16); height: window.s(4); radius: 2; color: stile.st.bar && stile.st.bar.accentColor ? stile.st.bar.accentColor : stile.acc }
-                                                        }
-                                                        Rectangle {   // a window
-                                                            readonly property int g: stile.st.look ? Math.min(14, stile.st.look.gaps_out || 4) : 4
-                                                            x: window.s(10) + g * 0.6; y: window.s(18) + g * 0.3
-                                                            width: parent.width * 0.55; height: parent.height - window.s(32)
-                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
-                                                            color: window.alpha(window.base, stile.st.look && stile.st.look.blur ? 0.7 : 0.95)
-                                                            border.width: Math.max(1, stile.st.look ? Math.min(2, stile.st.look.border_size || 1) : 1)
-                                                            border.color: stile.acc
-                                                        }
-                                                        Rectangle {
-                                                            x: parent.width * 0.62 + window.s(6); y: window.s(18)
-                                                            width: parent.width * 0.33 - window.s(10); height: parent.height - window.s(32)
-                                                            radius: stile.st.look ? Math.min(window.s(10), (stile.st.look.rounding || 0) * 0.5) : 2
-                                                            color: window.alpha(window.base, 0.85)
-                                                            border.width: 1; border.color: window.alpha(window.text, 0.12)
-                                                        }
-                                                        Image {   // the style's cursor
-                                                            visible: stile.st.cursor && stile.st.cursor.kind === "sakura" && window.cursorSvg !== ""
-                                                            x: parent.width * 0.5; y: parent.height * 0.45
-                                                            width: window.s(16); height: width
-                                                            source: visible ? window.cursorPreview(stile.st.cursor.base, stile.st.cursor.outline) : ""
-                                                            sourceSize.width: 64; sourceSize.height: 64
-                                                        }
-                                                    }
-                                                    ColumnLayout {
-                                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: mini.bottom
-                                                        anchors.margins: window.s(9); anchors.topMargin: window.s(7)
-                                                        spacing: window.s(1)
-                                                        RowLayout {
-                                                            Layout.fillWidth: true
-                                                            spacing: window.s(6)
-                                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.busy ? "Applying…" : stile.st.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: stile.busy ? stile.acc : window.text }
-                                                            Text {
-                                                                text: window.iUpload; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
-                                                                color: shMa.containsMouse ? stile.acc : window.overlay1
-                                                                MouseArea { id: shMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.exportStyle(stile.st.id, stile.st.name) }
-                                                            }
-                                                            Text {
-                                                                visible: !stile.st.builtin
-                                                                text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
-                                                                color: dlMa.containsMouse ? window.red : window.overlay1
-                                                                MouseArea { id: dlMa; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.deleteStyle(stile.st.id) }
-                                                            }
-                                                        }
-                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: stile.st.description || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
+                                                    st: modelData
+                                                    tileW: (builtinFlow.width - builtinFlow.spacing * (builtinFlow.cols - 1)) / builtinFlow.cols
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Your styles"
+                                        icon: window.iPlus
+                                        tint: window.mauve
+                                        subtitle: "Set things up how you like on the other tabs, then save it here. Your saved styles show up below so you can switch back any time."
+                                        Flow {
+                                            id: mineFlow
+                                            Layout.fillWidth: true
+                                            spacing: window.s(10)
+                                            readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
+                                            readonly property real tw: (width - spacing * (cols - 1)) / cols
+                                            Repeater {
+                                                model: window.lookStyles.filter(x => !x.builtin)
+                                                delegate: StyleTile {
+                                                    required property var modelData
+                                                    st: modelData
+                                                    tileW: mineFlow.tw
+                                                }
+                                            }
+                                            Rectangle {   // "save" tile, always last
+                                                width: mineFlow.tw; height: window.s(150); radius: window.s(14)
+                                                color: svMa.containsMouse || window.savingStyle ? window.alpha(window.pink, 0.1) : "transparent"
+                                                border.width: 2; border.color: window.alpha(window.pink, svMa.containsMouse || window.savingStyle ? 0.6 : 0.25)
+                                                MouseArea {
+                                                    id: svMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    enabled: !window.savingStyle
+                                                    onClicked: { styleName.text = ""; window.savingStyle = true; styleName.input.forceActiveFocus(); }
+                                                }
+                                                ColumnLayout {
+                                                    anchors.centerIn: parent
+                                                    width: parent.width - window.s(20)
+                                                    spacing: window.s(8)
+                                                    Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(28); color: window.pink }
+                                                    Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: "Save my current look"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Field { id: styleName; visible: window.savingStyle; Layout.fillWidth: true; placeholder: "Name it"; onAccepted: window.saveStyle(text) }
+                                                    RowLayout {
+                                                        visible: window.savingStyle
+                                                        Layout.fillWidth: true
+                                                        spacing: window.s(6)
+                                                        Btn { Layout.fillWidth: true; primary: true; label: "Save"; onClicked: window.saveStyle(styleName.text) }
+                                                        Btn { label: "Cancel"; onClicked: window.savingStyle = false }
                                                     }
                                                 }
                                             }
                                         }
-
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: window.s(8)
-                                            visible: window.savingStyle
-                                            Field { id: styleName; Layout.fillWidth: true; icon: window.iPalette; placeholder: "Name your style"; onAccepted: window.saveStyle(text) }
-                                            Btn { primary: true; label: "Save"; onClicked: window.saveStyle(styleName.text) }
-                                            Btn { label: "Cancel"; onClicked: window.savingStyle = false }
+                                            Btn { label: "Import a style"; icon: window.iUpload; onClicked: styleFile.open() }
+                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "The share icon on a style saves it to Downloads as a small file anyone can import."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
                                         }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            visible: !window.savingStyle
-                                            Btn { Layout.fillWidth: true; label: "Save my current look"; icon: window.iPlus; onClicked: { styleName.text = ""; window.savingStyle = true; styleName.input.forceActiveFocus(); } }
-                                            Btn { Layout.fillWidth: true; label: "Import a style"; icon: window.iUpload; onClicked: styleFile.open() }
-                                        }
-                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "The share icon saves a style to your Downloads folder as a small file anyone can import."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
                                     }
+                                }
 
+                                // ---------------- COLORS ----------------
+                                LookPage {
                                     Card {
-                                        Layout.fillWidth: true
-                                        title: "Colors"
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Main color"
                                         icon: window.iPalette
-                                        subtitle: "Your whole desktop (bar, popups, terminal, Discord) is colored from one source."
-
+                                        tint: window.pink
+                                        subtitle: "The bar, popups, terminal and apps all get their colors from this."
                                         SettingRow {
                                             label: "Colors come from"
                                             Segmented {
@@ -2559,54 +2684,16 @@ Item {
                                                 onPicked: key => window.setTheme("mode", key)
                                             }
                                         }
-
-                                        Text {
-                                            text: "PICK A COLOR"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        ColorPick {
+                                            label: "My color"
+                                            sub: window.theme.mode === "accent" ? "your whole desktop is built from it" : "pick one to stop following the wallpaper"
+                                            hex: window.theme.mode === "accent" ? (window.theme.accent || "") : ""
+                                            fallback: window.pink
+                                            swatches: window.accentSwatches
+                                            resetLabel: "Use wallpaper"
+                                            onChosen: h => h === "" ? window.setTheme("mode", "wallpaper") : window.setTheme("accent", h)
                                         }
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(9)
-                                            Repeater {
-                                                model: window.accentSwatches
-                                                delegate: Rectangle {
-                                                    id: sw
-                                                    required property var modelData
-                                                    readonly property bool on: window.theme.mode === "accent" && window.theme.accent === modelData
-                                                    width: window.s(34); height: width; radius: width / 2
-                                                    color: sw.modelData
-                                                    border.width: sw.on ? window.s(3) : (swMa.containsMouse ? window.s(2) : 0)
-                                                    border.color: window.text
-                                                    scale: swMa.containsMouse ? 1.1 : 1
-                                                    Behavior on scale { NumberAnimation { duration: 150 } }
-                                                    Text { visible: sw.on; anchors.centerIn: parent; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.crust }
-                                                    MouseArea { id: swMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("accent", sw.modelData) }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Rectangle {
-                                                Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(40); radius: window.s(12)
-                                                color: /^#[0-9a-fA-F]{6}$/.test(hexField.text.trim()) ? hexField.text.trim() : window.theme.accent
-                                                border.width: 1; border.color: window.alpha(window.text, 0.15)
-                                            }
-                                            Field {
-                                                id: hexField
-                                                Layout.fillWidth: true
-                                                placeholder: "Any color, like " + window.theme.accent
-                                                onAccepted: if (/^#[0-9a-fA-F]{6}$/.test(text.trim())) window.setTheme("accent", text.trim().toLowerCase())
-                                            }
-                                            Btn {
-                                                label: "Use"
-                                                enabled: /^#[0-9a-fA-F]{6}$/.test(hexField.text.trim())
-                                                onClicked: window.setTheme("accent", hexField.text.trim().toLowerCase())
-                                            }
-                                        }
-
-                                        Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
-                                        Text { text: "STYLE"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                        Text { text: "COLOR MOOD"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
                                         Flow {
                                             Layout.fillWidth: true
                                             spacing: window.s(7)
@@ -2623,7 +2710,6 @@ Item {
                                                 }
                                             }
                                         }
-
                                         Btn {
                                             Layout.fillWidth: true
                                             label: "Change wallpaper"
@@ -2632,9 +2718,99 @@ Item {
                                             onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"])
                                         }
                                     }
-
                                     Card {
-                                        Layout.fillWidth: true
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Top bar"
+                                        icon: window.iBar
+                                        tint: window.blue
+                                        ColorPick {
+                                            label: "Background"
+                                            sub: "the bar itself"
+                                            hex: window.bar.mainColor || ""
+                                            fallback: window.base
+                                            swatches: window.barMainSwatches
+                                            onChosen: h => window.setUi("bar.mainColor", h)
+                                        }
+                                        ColorPick {
+                                            label: "Highlight"
+                                            sub: "active workspace, clock, dock dots"
+                                            hex: window.bar.accentColor || ""
+                                            fallback: window.blue
+                                            swatches: window.barAccentSwatches
+                                            onChosen: h => window.setUi("bar.accentColor", h)
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Desktop widgets"
+                                        icon: window.iGrid
+                                        tint: window.teal
+                                        subtitle: "For every widget at once. You can still give one widget its own colors in edit mode (Super + Shift + W)."
+                                        ColorPick {
+                                            label: "Text"
+                                            sub: "words and numbers"
+                                            hex: window.widgetLook.textColor || ""
+                                            fallback: window.text
+                                            swatches: ["#ffffff", "#f4e8ee", "#cdd6f4", "#1e1e2e", "#000000", "#ff8fb1", "#89b4fa", "#a6e3a1"]
+                                            onChosen: h => window.setWidgetLook("textColor", h)
+                                        }
+                                        ColorPick {
+                                            label: "Highlight"
+                                            sub: "progress bars, today, icons"
+                                            hex: window.widgetLook.accentColor || ""
+                                            fallback: window.pink
+                                            swatches: window.barAccentSwatches
+                                            onChosen: h => window.setWidgetLook("accentColor", h)
+                                        }
+                                        SettingRow {
+                                            label: "Card background"
+                                            Segmented {
+                                                tint: window.teal
+                                                options: window.widgetBgOptions
+                                                current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
+                                                onPicked: key => window.setWidgetLook("bg", Number(key))
+                                            }
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Window border"
+                                        icon: window.iWindow
+                                        tint: window.mauve
+                                        ColorPick {
+                                            label: "Focused window"
+                                            sub: "the outline around the window you're using"
+                                            hex: window.look.border_color || ""
+                                            fallback: window.pink
+                                            swatches: window.barAccentSwatches
+                                            onChosen: h => window.setLook("border_color", h)
+                                        }
+                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
+                                    }
+                                }
+
+                                // ---------------- WINDOWS ----------------
+                                LookPage {
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Spacing & shape"
+                                        icon: window.iWindow
+                                        tint: window.blue
+                                        SettingRow { label: "Gap between windows"; Stepper { value: window.look.gaps_in || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("gaps_in", v) } }
+                                        SettingRow { label: "Gap to screen edge"; Stepper { value: window.look.gaps_out || 0; from: 0; to: 60; suffix: "px"; onMoved: v => window.setLook("gaps_out", v) } }
+                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
+                                        SettingRow { label: "Corner rounding"; sub: "0 is square"; Stepper { value: window.look.rounding || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("rounding", v) } }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Focus"
+                                        icon: window.iSun
+                                        tint: window.peach
+                                        SettingRow { label: "Dim other windows"; sub: "Darken the windows you're not using"; Stepper { value: window.look.dim || 0; from: 0; to: 50; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("dim", v) } }
+                                        SettingRow { label: "Shadows"; sub: "A soft shadow under windows"; Toggle { checked: window.look.shadow === true; onToggled: on => window.setLook("shadow", on) } }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                                         title: "Size"
                                         icon: window.iResize
                                         tint: window.peach
@@ -2650,72 +2826,84 @@ Item {
                                         }
                                     }
                                 }
-                            }
 
-                            Flickable {
-                                id: lookRightFlick
-                                Layout.preferredWidth: window.s(400)
-                                Layout.maximumWidth: window.s(400)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: lookRight.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: lookRight
-                                    width: lookRightFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
+                                // ---------------- SEE-THROUGH ----------------
+                                LookPage {
                                     Card {
-                                        Layout.fillWidth: true
-                                        title: "Windows"
-                                        icon: window.iWindow
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Top bar"
+                                        icon: window.iBar
                                         tint: window.blue
-                                        SettingRow { label: "Gap between windows"; Stepper { value: window.look.gaps_in || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("gaps_in", v) } }
-                                        SettingRow { label: "Gap to screen edge"; Stepper { value: window.look.gaps_out || 0; from: 0; to: 60; suffix: "px"; onMoved: v => window.setLook("gaps_out", v) } }
-                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
-                                        SettingRow { label: "Corner rounding"; Stepper { value: window.look.rounding || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("rounding", v) } }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Effects"
-                                        icon: window.iBlur
-                                        tint: window.mauve
-                                        SettingRow { label: "Blur behind windows"; sub: "Looks best with see-through apps"; Toggle { checked: window.look.blur === true; onToggled: on => window.setLook("blur", on) } }
-                                        SettingRow { label: "Blur strength"; Stepper { enabled: window.look.blur === true; value: window.look.blur_size || 6; from: 1; to: 12; onMoved: v => window.setLook("blur_size", v) } }
-                                        SettingRow { label: "Unfocused windows"; sub: "How see-through windows you're not using are"; Stepper { value: window.look.inactive_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("inactive_opacity", v) } }
-                                        SettingRow { label: "Shadows"; Toggle { checked: window.look.shadow === true; onToggled: on => window.setLook("shadow", on) } }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Motion"
-                                        icon: window.iMotion
-                                        tint: window.teal
-                                        SettingRow { label: "Animations"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
-                                        SettingRow { label: "Sakura intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
+                                        Rectangle {   // live preview over a fake wallpaper
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: window.s(54)
+                                            radius: window.s(12); clip: true
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.pink, 0.55)) }
+                                                GradientStop { position: 0.5; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.45)) }
+                                                GradientStop { position: 1; color: Qt.tint(window.crust, window.alpha(window.blue, 0.5)) }
+                                            }
+                                            Rectangle {
+                                                x: window.s(10); y: window.s(10); width: parent.width - window.s(20); height: window.s(24); radius: window.s(8)
+                                                color: window.alpha(window.bar.mainColor || window.base, window.bar.opacity === undefined ? 0.75 : window.bar.opacity)
+                                                Row {
+                                                    anchors.centerIn: parent; spacing: window.s(6)
+                                                    Repeater { model: 5; delegate: Rectangle { required property int index; width: index === 1 ? window.s(18) : window.s(7); height: window.s(7); radius: height / 2; color: index === 1 ? (window.bar.accentColor || window.blue) : window.alpha(window.text, 0.5) } }
+                                                }
+                                            }
+                                        }
                                         SettingRow {
-                                            label: "Speed"
+                                            label: "Bar opacity"
+                                            sub: "Lower is more see-through"
+                                            Stepper { value: window.bar.opacity === undefined ? 0.75 : window.bar.opacity; from: 0.3; to: 1; stepSize: 0.05; displayScale: 100; suffix: "%"; onMoved: v => window.setUi("bar.opacity", v) }
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Desktop widgets"
+                                        icon: window.iGrid
+                                        tint: window.teal
+                                        SettingRow {
+                                            label: "Card background"
+                                            sub: "None shows only the text"
                                             Segmented {
-                                                enabled: window.look.animations !== false
                                                 tint: window.teal
-                                                options: [{ key: "fast", label: "Fast" }, { key: "normal", label: "Normal" }, { key: "relaxed", label: "Relaxed" }]
-                                                current: window.look.anim_speed || "normal"
-                                                onPicked: key => window.setLook("anim_speed", key)
+                                                options: window.widgetBgOptions
+                                                current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
+                                                onPicked: key => window.setWidgetLook("bg", Number(key))
                                             }
                                         }
                                     }
-
                                     Card {
-                                        Layout.fillWidth: true
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Windows"
+                                        icon: window.iWindow
+                                        tint: window.mauve
+                                        SettingRow { label: "Window you're using"; sub: "Lower is more see-through"; Stepper { value: window.look.active_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("active_opacity", v) } }
+                                        SettingRow { label: "Other windows"; sub: "Windows you're not using, lower is more see-through"; Stepper { value: window.look.inactive_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("inactive_opacity", v) } }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Blur"
+                                        icon: window.iBlur
+                                        tint: window.mauve
+                                        subtitle: "Frosts whatever is behind see-through windows."
+                                        SettingRow { label: "Blur behind windows"; Toggle { checked: window.look.blur === true; onToggled: on => window.setLook("blur", on) } }
+                                        SettingRow { label: "Blur strength"; Stepper { enabled: window.look.blur === true; value: window.look.blur_size || 6; from: 1; to: 12; onMoved: v => window.setLook("blur_size", v) } }
+                                    }
+                                }
+
+                                // ---------------- CURSOR ----------------
+                                LookPage {
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        Layout.columnSpan: 2
                                         title: "Cursor"
                                         icon: window.iMouse
                                         tint: window.pink
                                         subtitle: "Sakura's own cursor in any colors, any cursor theme you have, or import one (.zip / .tar.gz)."
-                                        RowLayout {
+RowLayout {
                                             Layout.fillWidth: true
                                             spacing: window.s(12)
                                             Rectangle {
@@ -2810,20 +2998,37 @@ Item {
                                             Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Find cursor themes on sites like gnome-look.org (XCursor themes). Download the .zip or .tar.gz and import it here."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
                                         }
                                     }
+                                }
 
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        label: "Reset look to default"
-                                        icon: window.iRestore
-                                        tint: window.red
-                                        confirm: true
-                                        confirmLabel: "Click again to reset"
-                                        onClicked: window.resetLook()
+                                // ---------------- MOTION ----------------
+                                LookPage {
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Animations"
+                                        icon: window.iMotion
+                                        tint: window.teal
+                                        SettingRow { label: "Animations"; sub: "Turn off for a snappier feel on slow computers"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
+                                        SettingRow {
+                                            label: "Speed"
+                                            Segmented {
+                                                enabled: window.look.animations !== false
+                                                tint: window.teal
+                                                options: [{ key: "fast", label: "Fast" }, { key: "normal", label: "Normal" }, { key: "relaxed", label: "Relaxed" }]
+                                                current: window.look.anim_speed || "normal"
+                                                onPicked: key => window.setLook("anim_speed", key)
+                                            }
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        title: "Sakura intro"
+                                        icon: window.iRocket
+                                        tint: window.pink
+                                        SettingRow { label: "Play the intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
                                     }
                                 }
                             }
                         }
-
                         // =====================================================
                         // BAR & DOCK
                         // =====================================================

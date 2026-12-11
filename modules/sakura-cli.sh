@@ -1074,10 +1074,11 @@ cmd_cursor() {
 STYLE_USER_DIR="$HOME/.config/sakura/styles"
 
 style_file() {  # id or path → file
-    if [ -f "$1" ]; then echo "$1"; return; fi
-    [[ "$1" =~ ^[a-z0-9-]{1,40}$ ]] || die "unknown style '$1'"
     local f
-    for f in "$STYLE_USER_DIR/$1.json" "$DIR/config/styles/$1.json"; do [ -f "$f" ] && { echo "$f"; return; }; done
+    if [[ "$1" =~ ^[a-z0-9-]{1,40}$ ]]; then
+        for f in "$STYLE_USER_DIR/$1.json" "$DIR/config/styles/$1.json"; do [ -f "$f" ] && { echo "$f"; return; }; done
+    fi
+    if [ -f "$1" ]; then echo "$1"; return; fi
     die "unknown style '$1' (see: sakura style list)"
 }
 style_slug() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-40; }
@@ -1109,6 +1110,9 @@ style_apply() {  # file
         ( cmd_ui set "$k" "$v" >/dev/null ) || die "style: bad value for $k"
     done < <(jq -r '((.bar // {}) | to_entries[] | ["bar." + .key, (.value | tostring)]),
                     ((.dock // {}) | to_entries[] | ["dock." + .key, (.value | tostring)]) | @tsv' "$f")
+    while IFS=$'\t' read -r k v; do
+        ( cmd_widgets look "$k" "$v" >/dev/null ) || die "style: bad value for widgets.$k"
+    done < <(jq -r '(.widgets // {}) | to_entries[] | select(.key == "textColor" or .key == "accentColor" or .key == "bg") | [.key, (.value | tostring)] | @tsv' "$f")
     if jq -e '.cursor | type == "object"' "$f" >/dev/null; then
         local kind csize; kind=$(jq -r '.cursor.kind // "theme"' "$f"); csize=$(jq -r '.cursor.size // empty' "$f")
         if [ -n "$csize" ]; then ( cmd_cursor size "$csize" >/dev/null ) || true; fi
@@ -1120,6 +1124,7 @@ style_apply() {  # file
             warn="this style's cursor ($(jq -r '.cursor.name // "?"' "$f")) isn't installed; import it in Appearance → Cursor"
         fi
     fi
+    json_edit --arg n "$(jq -r .name "$f")" '.ui.style = $n'
     echo "applied $(jq -r .name "$f")${warn:+ ($warn)}"
 }
 
@@ -1132,7 +1137,7 @@ cmd_style() {
             {
                 for f in "$DIR"/config/styles/*.json; do [ -f "$f" ] && jq -c --arg id "$(basename "$f" .json)" '. + {id: $id, builtin: true}' "$f" 2>/dev/null; done
                 for f in "$STYLE_USER_DIR"/*.json; do [ -f "$f" ] && jq -c --arg id "$(basename "$f" .json)" 'select(.sakuraStyle == 1) | . + {id: $id, builtin: false}' "$f" 2>/dev/null; done
-            } | jq -sc '.'
+            } | jq -sc --arg cur "$(jq -r '.ui.style // ""' "$JSON")" 'map(. + {active: (.name == $cur)})'
             ;;
         apply) [ $# -eq 1 ] || die "usage: sakura style apply <name|file>"; style_apply "$(style_file "$1")" ;;
         save)
@@ -1143,9 +1148,11 @@ cmd_style() {
             jq -n --arg name "$1" --arg desc "${2:-Saved from my setup}" \
                 --argjson look "$(cmd_look get)" --argjson theme "$(cmd_theme get)" \
                 --argjson ui "$(cmd_ui get)" --argjson cursor "$(cmd_cursor get)" \
+                --argjson wl "$(widgets_json | jq -c '.look // {}')" \
                 '{sakuraStyle: 1, name: $name, description: $desc, look: $look, theme: $theme,
                   bar: ($ui.bar | {position, mainColor, accentColor, opacity}),
                   dock: ($ui.dock | {enabled, mode, position, indicators}),
+                  widgets: ($wl | {textColor, accentColor, bg} | with_entries(select(.value != null))),
                   cursor: (if $cursor.kind == "sakura" then ($cursor | {kind, base, outline, size})
                            else ($cursor | {kind, name, size}) end)}' \
                 > "$STYLE_USER_DIR/$id.json"
@@ -1182,7 +1189,7 @@ cmd_style() {
 # Layout lives in ~/.config/hypr/settings.json → "widgets" (Widgets.qml watches
 # it). Positions are fractions of the screen so they survive resolution changes.
 WIDGET_TYPES="clock nowplaying lyrics weather calendar stats notes"
-WIDGETS_DEFAULT='{"enabled":true,"editing":false,"items":[
+WIDGETS_DEFAULT='{"enabled":true,"editing":false,"look":{},"items":[
   {"id":"clock","type":"clock","x":0.04,"y":0.08,"size":"m","opts":{}},
   {"id":"nowplaying","type":"nowplaying","x":0.04,"y":0.66,"size":"m","opts":{}},
   {"id":"lyrics","type":"lyrics","x":0.62,"y":0.6,"size":"m","opts":{}}]}'
@@ -1241,10 +1248,18 @@ cmd_widgets() {
                 toggle) widgets_save '.editing = (.editing | not)' ;;
                 *) die "usage: sakura widgets edit on|off|toggle" ;;
             esac ;;
+        look)
+            local k="${1:-}" v="${2:-}" j
+            case "$k" in
+                textColor|accentColor) [[ -z "$v" || "$v" =~ ^#[0-9a-fA-F]{6}$ ]] || die "$k: a color like #ffffff, or empty for the theme"; j="\"${v,,}\"" ;;
+                bg) [[ "$v" =~ ^(0|30|55|80|95)$ ]] || die "bg: 0, 30, 55, 80 or 95"; j="$v" ;;
+                *) die "usage: sakura widgets look textColor|accentColor|bg <value>" ;;
+            esac
+            widgets_save --arg k "$k" --argjson v "$j" '.look[$k] = $v | .items |= map(.opts |= del(.[$k]))' ;;
         show)
             case "${1:-}" in on) widgets_save '.enabled = true' ;; off) widgets_save '.enabled = false' ;; *) die "usage: sakura widgets show on|off" ;; esac ;;
         reset) widgets_save --argjson d "$(jq -c . <<<"$WIDGETS_DEFAULT")" '$d'; echo "back to the default widgets" ;;
-        *) die "widgets: get | add <type> | remove <id> | move <id> <x> <y> | size <id> <s|m|l> | opt <id> <setting> <value> | edit [on|off|toggle] | show on|off | reset" ;;
+        *) die "widgets: get | add <type> | remove <id> | move <id> <x> <y> | size <id> <s|m|l> | opt <id> <setting> <value> | edit [on|off|toggle] | look textColor|accentColor|bg <value> | show on|off | reset" ;;
     esac
 }
 
@@ -1992,7 +2007,7 @@ cmd_profile() {
 # ---- look: gaps, borders, rounding, blur, animations -------------------------
 # Saved in sakura.json (.ui.look), applied live with hyprctl, and written to
 # ~/.config/hypr/sakura-look.conf (sourced last by hyprland.conf) for next login.
-LOOK_DEFAULTS='{"gaps_in":4,"gaps_out":4,"border_size":2,"rounding":4,"blur":false,"blur_size":6,"inactive_opacity":100,"shadow":false,"animations":true,"anim_speed":"normal"}'
+LOOK_DEFAULTS='{"gaps_in":4,"gaps_out":4,"border_size":2,"rounding":4,"blur":false,"blur_size":6,"inactive_opacity":100,"active_opacity":100,"dim":0,"border_color":"","shadow":false,"animations":true,"anim_speed":"normal"}'
 anim_secs() { case "$1" in fast) echo 3 ;; relaxed) echo 8 ;; *) echo 5 ;; esac; }
 
 int_in() {  # value min max
@@ -2007,6 +2022,9 @@ look_value() {  # key raw -> json value (or dies)
         rounding)         int_in "$2" 0 30 || die "rounding: 0-30"; echo "$2" ;;
         blur_size)        int_in "$2" 1 12 || die "blur_size: 1-12"; echo "$2" ;;
         inactive_opacity) int_in "$2" 50 100 || die "inactive_opacity: 50-100"; echo "$2" ;;
+        active_opacity)   int_in "$2" 50 100 || die "active_opacity: 50-100"; echo "$2" ;;
+        dim)              int_in "$2" 0 50 || die "dim: 0-50"; echo "$2" ;;
+        border_color)     [[ -z "$2" || "$2" =~ ^#[0-9a-fA-F]{6}$ ]] || die "border_color: a color like #ff8fb1, or empty for the theme"; echo "\"${2,,}\"" ;;
         blur|shadow|animations)
             case "$2" in true|on|1) echo true ;; false|off|0) echo false ;; *) die "$1: true or false" ;; esac ;;
         anim_speed)
@@ -2021,16 +2039,19 @@ look_write_conf() {
         def b: if . then "true" else "false" end;
         def sp: if . == "fast" then 3 elif . == "relaxed" then 8 else 5 end;
         "# Made by Sakura settings (Appearance). Change it there, not here.",
-        (if ($l | has("gaps_in") or has("gaps_out") or has("border_size")) then
+        (if ($l | has("gaps_in") or has("gaps_out") or has("border_size") or (($l.border_color // "") != "")) then
             "general {",
             (if $l | has("gaps_in") then "    gaps_in = \($l.gaps_in)" else empty end),
             (if $l | has("gaps_out") then "    gaps_out = \($l.gaps_out)" else empty end),
             (if $l | has("border_size") then "    border_size = \($l.border_size)" else empty end),
+            (if (($l.border_color // "") != "") then "    col.active_border = rgba(\($l.border_color | ltrimstr("#"))ee)" else empty end),
             "}" else empty end),
-        (if ($l | has("rounding") or has("inactive_opacity") or has("blur") or has("blur_size") or has("shadow")) then
+        (if ($l | has("rounding") or has("inactive_opacity") or has("active_opacity") or has("dim") or has("blur") or has("blur_size") or has("shadow")) then
             "decoration {",
             (if $l | has("rounding") then "    rounding = \($l.rounding)" else empty end),
             (if $l | has("inactive_opacity") then "    inactive_opacity = \($l.inactive_opacity / 100)" else empty end),
+            (if $l | has("active_opacity") then "    active_opacity = \($l.active_opacity / 100)" else empty end),
+            (if (($l.dim // 0) > 0) then "    dim_inactive = true\n    dim_strength = \($l.dim / 100)" elif ($l | has("dim")) then "    dim_inactive = false" else empty end),
             (if ($l | has("blur") or has("blur_size")) then
                 "    blur {",
                 (if $l | has("blur") then "        enabled = \($l.blur | b)" else empty end),
@@ -2060,6 +2081,9 @@ look_apply_live() {
           "keyword general:border_size \($l.border_size)",
           "keyword decoration:rounding \($l.rounding)",
           "keyword decoration:inactive_opacity \($l.inactive_opacity / 100)",
+          "keyword decoration:active_opacity \($l.active_opacity / 100)",
+          "keyword decoration:dim_inactive \($l.dim > 0)",
+          "keyword decoration:dim_strength \($l.dim / 100)",
           "keyword decoration:blur:enabled \($l.blur)",
           "keyword decoration:blur:size \($l.blur_size)",
           "keyword decoration:shadow:enabled \($l.shadow)",
@@ -2083,7 +2107,9 @@ cmd_look() {
             [ $# -eq 2 ] || die "usage: sakura look set <setting> <value>"
             local v; v=$(look_value "$1" "$2") || exit 1
             json_edit --arg k "$1" --argjson v "$v" '.ui.look[$k] = $v'
-            look_write_conf; look_apply_live; echo "applied"
+            look_write_conf
+            if [ "$1" = border_color ]; then command -v hyprctl >/dev/null && hyprctl reload >/dev/null 2>&1; else look_apply_live; fi
+            echo "applied"
             ;;
         apply) look_write_conf; look_apply_live ;;
         reset)
