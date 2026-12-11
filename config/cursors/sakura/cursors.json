@@ -1,0 +1,525 @@
+{
+ "canvas": 256,
+ "delay": 40,
+ "cursors": [
+  {
+   "name": "bd_double_arrow",
+   "src": "bd_double_arrow.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "c7088f0f3e6c8088236ef8e1e3e70000",
+    "nwse-resize",
+    "size_fdiag"
+   ]
+  },
+  {
+   "name": "bottom_left_corner",
+   "src": "bottom_left_corner.svg",
+   "x": 26,
+   "y": 232,
+   "links": [
+    "sw-resize"
+   ]
+  },
+  {
+   "name": "bottom_right_corner",
+   "src": "bottom_right_corner.svg",
+   "x": 229,
+   "y": 232,
+   "links": [
+    "se-resize"
+   ]
+  },
+  {
+   "name": "bottom_side",
+   "src": "bottom_side.svg",
+   "x": 129,
+   "y": 234,
+   "links": [
+    "s-resize"
+   ]
+  },
+  {
+   "name": "bottom_tee",
+   "src": "bottom_tee.svg",
+   "x": 128,
+   "y": 230,
+   "links": []
+  },
+  {
+   "name": "center_ptr",
+   "src": "center_ptr.svg",
+   "x": 127,
+   "y": 17,
+   "links": []
+  },
+  {
+   "name": "circle",
+   "src": "circle.svg",
+   "x": 55,
+   "y": 17,
+   "links": [
+    "forbidden"
+   ]
+  },
+  {
+   "name": "context-menu",
+   "src": "context-menu.svg",
+   "x": 57,
+   "y": 17,
+   "links": []
+  },
+  {
+   "name": "copy",
+   "src": "copy.svg",
+   "x": 55,
+   "y": 17,
+   "links": [
+    "1081e37283d90000800003c07f3ef6bf",
+    "6407b0e94181790501fd1e167b474872",
+    "b66166c04f8c3109214a4fbd64a50fc8"
+   ]
+  },
+  {
+   "name": "cross",
+   "src": "cross.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "cross_reverse",
+    "diamond_cross"
+   ]
+  },
+  {
+   "name": "crossed_circle",
+   "src": "crossed_circle.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "03b6e0fcb3499374a867c041f52298f0",
+    "not-allowed"
+   ]
+  },
+  {
+   "name": "crosshair",
+   "src": "crosshair.svg",
+   "x": 128,
+   "y": 128,
+   "links": []
+  },
+  {
+   "name": "dnd_no_drop",
+   "src": "dnd_no_drop.svg",
+   "x": 100,
+   "y": 65,
+   "links": [
+    "no-drop"
+   ]
+  },
+  {
+   "name": "dnd-ask",
+   "src": "dnd-ask.svg",
+   "x": 100,
+   "y": 65,
+   "links": []
+  },
+  {
+   "name": "dnd-copy",
+   "src": "dnd-copy.svg",
+   "x": 100,
+   "y": 65,
+   "links": []
+  },
+  {
+   "name": "dnd-link",
+   "src": "dnd-link.svg",
+   "x": 100,
+   "y": 65,
+   "links": [
+    "alias"
+   ]
+  },
+  {
+   "name": "dotbox",
+   "src": "dotbox.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "dot_box_mask",
+    "draped_box",
+    "icon",
+    "target"
+   ]
+  },
+  {
+   "name": "fd_double_arrow",
+   "src": "fd_double_arrow.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "fcf1c3c7cd4491d801f1e1c78f100000",
+    "nesw-resize",
+    "size_bdiag"
+   ]
+  },
+  {
+   "name": "grabbing",
+   "src": "grabbing.svg",
+   "x": 128,
+   "y": 66,
+   "links": [
+    "closedhand",
+    "dnd-move",
+    "dnd-none",
+    "fcf21c00b30f7e3f83fe0dfd12e71cff"
+   ]
+  },
+  {
+   "name": "hand1",
+   "src": "hand1.svg",
+   "x": 144,
+   "y": 79,
+   "links": [
+    "grab",
+    "openhand"
+   ]
+  },
+  {
+   "name": "hand2",
+   "src": "hand2.svg",
+   "x": 114,
+   "y": 18,
+   "links": [
+    "9d800788f1b08800ae810202380a0822",
+    "e29285e634086352946a0e7090d73106",
+    "pointer",
+    "pointing_hand"
+   ]
+  },
+  {
+   "name": "left_ptr",
+   "src": "left_ptr.svg",
+   "x": 55,
+   "y": 17,
+   "links": [
+    "arrow",
+    "default",
+    "top_left_arrow"
+   ]
+  },
+  {
+   "name": "left_ptr_watch",
+   "src": "left_ptr_watch/",
+   "x": 55,
+   "y": 17,
+   "links": [
+    "00000000000000020006000e7e9ffc3f",
+    "08e8e1c95fe2fc01f976f1e063a24ccd",
+    "3ecb610c1bf2410f44200f48c40d3599",
+    "progress"
+   ]
+  },
+  {
+   "name": "left_side",
+   "src": "left_side.svg",
+   "x": 21,
+   "y": 128,
+   "links": [
+    "w-resize"
+   ]
+  },
+  {
+   "name": "left_tee",
+   "src": "left_tee.svg",
+   "x": 230,
+   "y": 128,
+   "links": []
+  },
+  {
+   "name": "link",
+   "src": "link.svg",
+   "x": 55,
+   "y": 17,
+   "links": [
+    "3085a0e285430894940527032f8b26df",
+    "640fb0e74195791501fd1ed57b41487f",
+    "a2a266d0498c3104214a47bd64ab0fc8"
+   ]
+  },
+  {
+   "name": "ll_angle",
+   "src": "ll_angle.svg",
+   "x": 30,
+   "y": 223,
+   "links": []
+  },
+  {
+   "name": "lr_angle",
+   "src": "lr_angle.svg",
+   "x": 224,
+   "y": 230,
+   "links": []
+  },
+  {
+   "name": "move",
+   "src": "move.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "4498f0e0c1937ffe01fd06f973665830",
+    "9081237383d90e509aa00f00170e968f",
+    "all-scroll",
+    "fleur",
+    "size_all"
+   ]
+  },
+  {
+   "name": "pencil",
+   "src": "pencil.svg",
+   "x": 46,
+   "y": 211,
+   "links": [
+    "draft"
+   ]
+  },
+  {
+   "name": "plus",
+   "src": "plus.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "cell"
+   ]
+  },
+  {
+   "name": "pointer-move",
+   "src": "pointer-move.svg",
+   "x": 55,
+   "y": 17,
+   "links": []
+  },
+  {
+   "name": "question_arrow",
+   "src": "question_arrow.svg",
+   "x": 42,
+   "y": 86,
+   "links": [
+    "5c6cd98b3f3ebcb1f9c7f1c204630408",
+    "d9ce0ab605698f320427677b458ad60b",
+    "help",
+    "left_ptr_help",
+    "whats_this"
+   ]
+  },
+  {
+   "name": "right_ptr",
+   "src": "right_ptr.svg",
+   "x": 204,
+   "y": 17,
+   "links": [
+    "draft_large",
+    "draft_small"
+   ]
+  },
+  {
+   "name": "right_side",
+   "src": "right_side.svg",
+   "x": 233,
+   "y": 128,
+   "links": [
+    "e-resize"
+   ]
+  },
+  {
+   "name": "right_tee",
+   "src": "right_tee.svg",
+   "x": 29,
+   "y": 128,
+   "links": []
+  },
+  {
+   "name": "sb_down_arrow",
+   "src": "sb_down_arrow.svg",
+   "x": 128,
+   "y": 222,
+   "links": [
+    "down-arrow"
+   ]
+  },
+  {
+   "name": "sb_h_double_arrow",
+   "src": "sb_h_double_arrow.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "028006030e0e7ebffc7f7070c0600140",
+    "14fef782d02440884392942c1120523",
+    "col-resize",
+    "ew-resize",
+    "h_double_arrow",
+    "size-hor",
+    "size_hor",
+    "split_h"
+   ]
+  },
+  {
+   "name": "sb_left_arrow",
+   "src": "sb_left_arrow.svg",
+   "x": 33,
+   "y": 128,
+   "links": [
+    "left-arrow"
+   ]
+  },
+  {
+   "name": "sb_right_arrow",
+   "src": "sb_right_arrow.svg",
+   "x": 223,
+   "y": 128,
+   "links": [
+    "right-arrow"
+   ]
+  },
+  {
+   "name": "sb_up_arrow",
+   "src": "sb_up_arrow.svg",
+   "x": 128,
+   "y": 33,
+   "links": [
+    "up-arrow"
+   ]
+  },
+  {
+   "name": "sb_v_double_arrow",
+   "src": "sb_v_double_arrow.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "00008160000006810000408080010102",
+    "2870a09082c103050810ffdffffe0204",
+    "double_arrow",
+    "ns-resize",
+    "row-resize",
+    "size-ver",
+    "size_ver",
+    "split_v",
+    "v_double_arrow"
+   ]
+  },
+  {
+   "name": "tcross",
+   "src": "tcross.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "color-picker"
+   ]
+  },
+  {
+   "name": "top_left_corner",
+   "src": "top_left_corner.svg",
+   "x": 29,
+   "y": 24,
+   "links": [
+    "nw-resize"
+   ]
+  },
+  {
+   "name": "top_right_corner",
+   "src": "top_right_corner.svg",
+   "x": 229,
+   "y": 24,
+   "links": [
+    "ne-resize"
+   ]
+  },
+  {
+   "name": "top_side",
+   "src": "top_side.svg",
+   "x": 128,
+   "y": 23,
+   "links": [
+    "n-resize"
+   ]
+  },
+  {
+   "name": "top_tee",
+   "src": "top_tee.svg",
+   "x": 128,
+   "y": 27,
+   "links": []
+  },
+  {
+   "name": "ul_angle",
+   "src": "ul_angle.svg",
+   "x": 33,
+   "y": 33,
+   "links": []
+  },
+  {
+   "name": "ur_angle",
+   "src": "ur_angle.svg",
+   "x": 225,
+   "y": 33,
+   "links": []
+  },
+  {
+   "name": "vertical-text",
+   "src": "vertical-text.svg",
+   "x": 128,
+   "y": 128,
+   "links": []
+  },
+  {
+   "name": "wait",
+   "src": "wait/",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "watch"
+   ]
+  },
+  {
+   "name": "wayland-cursor",
+   "src": "wayland-cursor.svg",
+   "x": 128,
+   "y": 128,
+   "links": []
+  },
+  {
+   "name": "X_cursor",
+   "src": "X_cursor.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "pirate",
+    "x-cursor"
+   ]
+  },
+  {
+   "name": "xterm",
+   "src": "xterm.svg",
+   "x": 128,
+   "y": 128,
+   "links": [
+    "ibeam",
+    "text"
+   ]
+  },
+  {
+   "name": "zoom-in",
+   "src": "zoom-in.svg",
+   "x": 116,
+   "y": 116,
+   "links": []
+  },
+  {
+   "name": "zoom-out",
+   "src": "zoom-out.svg",
+   "x": 116,
+   "y": 116,
+   "links": []
+  }
+ ]
+}

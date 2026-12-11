@@ -1,0 +1,16 @@
+# name  hotspot-x hotspot-y (on a 32 grid)  frames
+default 6 3.5 1
+pointer 13.5 3 1
+grab 16 16 1
+grabbing 16 16 1
+text 16 16 1
+crosshair 16 16 1
+not-allowed 16 16 1
+ew-resize 16 16 1
+ns-resize 16 16 1
+nwse-resize 16 16 1
+nesw-resize 16 16 1
+move 16 16 1
+help 6 3.5 1
+wait 16 16 12
+progress 6 3.5 12

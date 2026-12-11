@@ -901,6 +901,283 @@ cmd_startup() {
     esac
 }
 
+# ---- cursors ------------------------------------------------------------------
+# Any installed XCursor theme, an imported one, or Sakura's own cursor in any
+# two colors (shapes from Bibata Modern, GPL-3.0, in config/cursors/sakura).
+# The choice lives in sakura.json .ui.cursor and is applied at every login.
+CURSOR_DEFAULTS='{"kind":"theme","name":"ArcMidnight-Cursors","size":24,"base":"#ff8fb1","outline":"#ffffff"}'
+CURSOR_USER_DIR="$HOME/.local/share/icons"
+
+cursor_dirs() {
+    printf '%s\n' "$CURSOR_USER_DIR" "$HOME/.icons" "/etc/profiles/per-user/$USER/share/icons" \
+        "$HOME/.nix-profile/share/icons" /run/current-system/sw/share/icons
+}
+cursor_exists() { local d; while read -r d; do [ -d "$d/$1/cursors" ] && return 0; done < <(cursor_dirs); return 1; }
+
+cursor_apply() {  # name size
+    local name="$1" size="$2"
+    mkdir -p "$HOME/.config/hypr"
+    printf '# Written by Sakura (Settings → Appearance → Cursor). Edits get replaced.\nenv = XCURSOR_THEME,%s\nenv = XCURSOR_SIZE,%s\n' "$name" "$size" \
+        > "$HOME/.config/hypr/sakura-cursor.conf"
+    command -v hyprctl >/dev/null && hyprctl setcursor "$name" "$size" >/dev/null 2>&1
+    if command -v gsettings >/dev/null; then
+        gsettings set org.gnome.desktop.interface cursor-theme "$name" 2>/dev/null
+        gsettings set org.gnome.desktop.interface cursor-size "$size" 2>/dev/null
+    fi
+    return 0
+}
+
+cursor_build() {  # base outline → prints the new theme's name
+    local base="${1,,}" outline="${2,,}" src="$DIR/config/cursors/sakura" name tmp out sizes="24 32 48 64 96"
+    [ -f "$src/cursors.json" ] || die "Sakura's cursor shapes are missing ($src)"
+    command -v rsvg-convert >/dev/null && command -v xcursorgen >/dev/null \
+        || die "making cursors needs rsvg-convert and xcursorgen (update Sakura and Apply first)"
+    name="Sakura-Cursors-${base#\#}-${outline#\#}"
+    tmp=$(mktemp -d)
+    cp -r "$src/svg" "$tmp/svg"
+    # placeholders → tokens → colors, so a color that looks like a placeholder can't get swapped twice
+    find "$tmp/svg" -name '*.svg' -exec sed -i \
+        -e 's/#00ff00/@@B@@/gI; s/#0000ff/@@O@@/gI; s/#ff0000/@@W@@/gI' \
+        -e "s/@@B@@/$base/g; s/@@O@@/$outline/g; s/@@W@@/$base/g" {} +
+    ( cd "$tmp/svg" && find . -name '*.svg' | sed 's|^\./||' ) | while read -r f; do
+        for s in $sizes; do echo "$s $tmp/png/$s/${f%.svg}.png $tmp/svg/$f"; done
+    done | xargs -P "$(nproc 2>/dev/null || echo 4)" -L1 bash -c 'mkdir -p "$(dirname "$2")" && rsvg-convert -w "$1" -h "$1" -o "$2" "$3"' _ \
+        || { rm -rf "${tmp:?}"; die "couldn't draw the cursors"; }
+    out="$tmp/theme/$name"; mkdir -p "$out/cursors"
+    local delay n entry cname srcp x y cfg f s i
+    delay=$(jq -r '.delay' "$src/cursors.json")
+    n=$(jq '.cursors | length' "$src/cursors.json")
+    for ((i = 0; i < n; i++)); do
+        entry=$(jq -c ".cursors[$i]" "$src/cursors.json")
+        cname=$(jq -r .name <<<"$entry"); srcp=$(jq -r .src <<<"$entry")
+        x=$(jq -r .x <<<"$entry"); y=$(jq -r .y <<<"$entry")
+        cfg="$tmp/$cname.cfg"; : > "$cfg"
+        for s in $sizes; do
+            local hx=$(( (x * s + 128) / 256 )) hy=$(( (y * s + 128) / 256 ))
+            if [[ "$srcp" == */ ]]; then
+                for f in $(cd "$tmp/png/$s/$srcp" && ls -1 ./*.png | sed 's|^\./||' | sort); do
+                    echo "$s $hx $hy $tmp/png/$s/$srcp$f $delay" >> "$cfg"
+                done
+            else
+                echo "$s $hx $hy $tmp/png/$s/${srcp%.svg}.png" >> "$cfg"
+            fi
+        done
+        xcursorgen "$cfg" "$out/cursors/$cname" || { rm -rf "${tmp:?}"; die "couldn't build the $cname cursor"; }
+        jq -r '.links[]' <<<"$entry" | while read -r l; do ln -sf "$cname" "$out/cursors/$l"; done
+    done
+    printf '[Icon Theme]\nName=%s\nComment=Sakura cursor (%s / %s), shapes from Bibata Modern\n' "$name" "$base" "$outline" > "$out/index.theme"
+    mkdir -p "$CURSOR_USER_DIR"
+    # keep only the newest Sakura cursor around
+    find "$CURSOR_USER_DIR" -maxdepth 1 -name 'Sakura-Cursors-*' ! -name "$name" -exec rm -rf {} + 2>/dev/null
+    rm -rf "${CURSOR_USER_DIR:?}/${name:?}"; mv "$out" "$CURSOR_USER_DIR/$name"
+    rm -rf "${tmp:?}"
+    echo "$name"
+}
+
+cursor_import() {  # archive or folder → prints imported theme names (one per line)
+    local src="$1" tmp found=0 c dir name
+    [ -e "$src" ] || die "can't find '$src'"
+    tmp=$(mktemp -d); mkdir -p "$tmp/x"
+    case "${src,,}" in
+        *.zip) command -v unzip >/dev/null || die "unzip isn't installed"; unzip -qq "$src" -d "$tmp/x" || die "couldn't open the zip" ;;
+        *.tar|*.tar.gz|*.tgz|*.tar.xz|*.txz|*.tar.bz2|*.tar.zst) tar -xf "$src" -C "$tmp/x" --no-same-owner || die "couldn't open the archive" ;;
+        *) if [ -d "$src" ]; then cp -r "$src" "$tmp/x/"; else die "use a .zip, .tar.gz, .tar.xz or a folder"; fi ;;
+    esac
+    mkdir -p "$CURSOR_USER_DIR"
+    while read -r c; do
+        dir=$(dirname "$c"); name=$(basename "$dir")
+        # archives often wrap the theme in dist/ or similar: use its real name
+        if [ -f "$dir/index.theme" ] && { [[ "$name" =~ ^(dist|build|src|out|x|theme|themes)$ ]] || [ "$dir" = "$tmp/x" ]; }; then
+            name=$(sed -n 's/^Name=//p' "$dir/index.theme" | head -n1)
+        fi
+        name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._+-' '-' | sed 's/-*$//; s/^-*//')
+        [ -n "$name" ] || continue
+        rm -rf "${CURSOR_USER_DIR:?}/${name:?}"; cp -r "$dir" "$CURSOR_USER_DIR/$name"
+        [ -f "$CURSOR_USER_DIR/$name/index.theme" ] || printf '[Icon Theme]\nName=%s\n' "$name" > "$CURSOR_USER_DIR/$name/index.theme"
+        echo "$name"; found=1
+    done < <(find "$tmp/x" -type d -name cursors | sort)
+    rm -rf "${tmp:?}"
+    [ "$found" = 1 ] || die "no cursor theme in there (looking for a folder with a 'cursors' folder inside)"
+}
+
+cmd_cursor() {
+    need_dir
+    local sub="${1:-get}"; shift || true
+    local cur; cur=$(jq -c --argjson d "$CURSOR_DEFAULTS" '$d + (.ui.cursor // {})' "$JSON")
+    case "$sub" in
+        get) echo "$cur" ;;
+        list)
+            local d t
+            while read -r d; do
+                [ -d "$d" ] || continue
+                for t in "$d"/*/; do
+                    t=${t%/}; [ -d "$t/cursors" ] || continue
+                    printf '%s\t%s\n' "$(basename "$t")" "$([ "$d" = "$CURSOR_USER_DIR" ] && echo true || echo false)"
+                done
+            done < <(cursor_dirs) | sort -u -t$'\t' -k1,1 \
+              | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], mine: (.[1] == "true")})
+                         | map(select(.name | startswith("Sakura-Cursors-") | not))'
+            ;;
+        set)
+            [ $# -ge 1 ] && [[ "$1" =~ ^[A-Za-z0-9._+-]{1,80}$ ]] || die "usage: sakura cursor set <theme> [size]"
+            cursor_exists "$1" || die "no cursor theme called '$1' (see: sakura cursor list)"
+            local size; size=${2:-$(jq -r .size <<<"$cur")}
+            int_in "$size" 16 96 || die "size: 16-96"
+            json_edit --arg n "$1" --argjson s "$size" '.ui.cursor = ((.ui.cursor // {}) + {kind: "theme", name: $n, size: $s})'
+            cursor_apply "$1" "$size"; echo "cursor: $1"
+            ;;
+        size)
+            int_in "${1:-}" 16 96 || die "usage: sakura cursor size <16-96>"
+            json_edit --argjson s "$1" '.ui.cursor = ((.ui.cursor // {}) + {size: $s})'
+            cursor_apply "$(jq -r .name <<<"$cur")" "$1"; echo "cursor size: $1"
+            ;;
+        color)
+            [[ "${1:-}" =~ ^#[0-9a-fA-F]{6}$ ]] || die "usage: sakura cursor color <#fill> [#outline]"
+            local outline="${2:-#ffffff}" name size
+            [[ "$outline" =~ ^#[0-9a-fA-F]{6}$ ]] || die "outline: a color like #ffffff"
+            name=$(cursor_build "$1" "$outline") || exit 1
+            size=$(jq -r .size <<<"$cur")
+            json_edit --arg n "$name" --arg b "${1,,}" --arg o "${outline,,}" \
+                '.ui.cursor = ((.ui.cursor // {}) + {kind: "sakura", name: $n, base: $b, outline: $o})'
+            cursor_apply "$name" "$size"; echo "cursor: Sakura ($1 / $outline)"
+            ;;
+        import)
+            [ $# -eq 1 ] || die "usage: sakura cursor import <file.zip|file.tar.gz|folder>"
+            cursor_import "$1" | jq -Rsc 'split("\n") | map(select(length > 0))'
+            ;;
+        remove)
+            [ $# -eq 1 ] && [[ "$1" =~ ^[A-Za-z0-9._+-]{1,80}$ ]] || die "usage: sakura cursor remove <theme>"
+            [ -d "$CURSOR_USER_DIR/$1/cursors" ] || die "'$1' isn't one you imported"
+            [ "$(jq -r .name <<<"$cur")" = "$1" ] && die "that's the cursor you're using; pick another first"
+            rm -rf "${CURSOR_USER_DIR:?}/${1:?}"; echo "removed $1"
+            ;;
+        preview) cat "$DIR/config/cursors/sakura/svg/left_ptr.svg" ;;   # the arrow, for live color previews
+        apply)
+            # at login: rebuild a Sakura cursor if its files went missing, then use it
+            local name size
+            name=$(jq -r .name <<<"$cur"); size=$(jq -r .size <<<"$cur")
+            if [ "$(jq -r .kind <<<"$cur")" = sakura ] && ! cursor_exists "$name"; then
+                name=$(cursor_build "$(jq -r .base <<<"$cur")" "$(jq -r .outline <<<"$cur")") || exit 1
+                json_edit --arg n "$name" '.ui.cursor.name = $n'
+            fi
+            cursor_exists "$name" || return 0
+            cursor_apply "$name" "$size"
+            ;;
+        *) die "cursor: get | list | set <theme> [size] | size <n> | color <#fill> [#outline] | import <file> | remove <theme> | apply" ;;
+    esac
+}
+
+# ---- styles: one-click looks you can save, share and import ------------------
+# A style is a small JSON file: look (gaps, rounding, blur…), theme colors,
+# bar and dock settings, and the cursor. Built-in ones live in config/styles,
+# yours in ~/.config/sakura/styles. Share one with `sakura style export`.
+STYLE_USER_DIR="$HOME/.config/sakura/styles"
+
+style_file() {  # id or path → file
+    if [ -f "$1" ]; then echo "$1"; return; fi
+    [[ "$1" =~ ^[a-z0-9-]{1,40}$ ]] || die "unknown style '$1'"
+    local f
+    for f in "$STYLE_USER_DIR/$1.json" "$DIR/config/styles/$1.json"; do [ -f "$f" ] && { echo "$f"; return; }; done
+    die "unknown style '$1' (see: sakura style list)"
+}
+style_slug() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-40; }
+style_check() { jq -e '.sakuraStyle == 1 and (.name | type == "string")' "$1" >/dev/null 2>&1 || die "that isn't a Sakura style file"; }
+
+style_apply() {  # file
+    local f="$1" k v t warn=""
+    style_check "$f"
+    # look: every value goes through the same checks as `sakura look set`
+    if jq -e '.look | type == "object"' "$f" >/dev/null; then
+        local look; look="$LOOK_DEFAULTS"
+        while IFS=$'\t' read -r k v; do
+            v=$(look_value "$k" "$v") || exit 1
+            look=$(jq -c --arg k "$k" --argjson v "$v" '.[$k] = $v' <<<"$look")
+        done < <(jq -r '.look | to_entries[] | [.key, (.value | tostring)] | @tsv' "$f")
+        json_edit --argjson v "$look" '.ui.look = $v'
+        look_write_conf; look_apply_live
+    fi
+    if jq -e '.theme | type == "object"' "$f" >/dev/null; then
+        t=$(jq -c --argjson d "$THEME_DEFAULTS" '$d + (.theme | {mode, accent, style} | with_entries(select(.value != null)))' "$f")
+        [[ "$(jq -r .mode <<<"$t")" =~ ^(wallpaper|accent)$ ]] || die "style: theme.mode must be wallpaper or accent"
+        [[ "$(jq -r .accent <<<"$t")" =~ ^#[0-9a-fA-F]{6}$ ]] || die "style: theme.accent must be a color like #ff8fb1"
+        [[ "$(jq -r .style <<<"$t")" =~ ^(tonal-spot|vibrant|expressive|rainbow|monochrome|fidelity|fruit-salad|neutral|content)$ ]] || die "style: bad theme.style"
+        json_edit --argjson v "$t" '.ui.theme = $v'
+        theme_apply >/dev/null 2>&1 || warn="colors couldn't update (no wallpaper yet?)"
+    fi
+    # bar and dock: same checks as `sakura ui set`
+    while IFS=$'\t' read -r k v; do
+        ( cmd_ui set "$k" "$v" >/dev/null ) || die "style: bad value for $k"
+    done < <(jq -r '((.bar // {}) | to_entries[] | ["bar." + .key, (.value | tostring)]),
+                    ((.dock // {}) | to_entries[] | ["dock." + .key, (.value | tostring)]) | @tsv' "$f")
+    if jq -e '.cursor | type == "object"' "$f" >/dev/null; then
+        local kind csize; kind=$(jq -r '.cursor.kind // "theme"' "$f"); csize=$(jq -r '.cursor.size // empty' "$f")
+        if [ -n "$csize" ]; then ( cmd_cursor size "$csize" >/dev/null ) || true; fi
+        if [ "$kind" = sakura ]; then
+            ( cmd_cursor color "$(jq -r '.cursor.base // "#ff8fb1"' "$f")" "$(jq -r '.cursor.outline // "#ffffff"' "$f")" >/dev/null ) || warn="cursor couldn't be made"
+        elif cursor_exists "$(jq -r '.cursor.name // ""' "$f")"; then
+            ( cmd_cursor set "$(jq -r .cursor.name "$f")" >/dev/null ) || true
+        else
+            warn="this style's cursor ($(jq -r '.cursor.name // "?"' "$f")) isn't installed; import it in Appearance → Cursor"
+        fi
+    fi
+    echo "applied $(jq -r .name "$f")${warn:+ ($warn)}"
+}
+
+cmd_style() {
+    need_dir
+    local sub="${1:-list}"; shift || true
+    case "$sub" in
+        list)
+            local f
+            {
+                for f in "$DIR"/config/styles/*.json; do [ -f "$f" ] && jq -c --arg id "$(basename "$f" .json)" '. + {id: $id, builtin: true}' "$f" 2>/dev/null; done
+                for f in "$STYLE_USER_DIR"/*.json; do [ -f "$f" ] && jq -c --arg id "$(basename "$f" .json)" 'select(.sakuraStyle == 1) | . + {id: $id, builtin: false}' "$f" 2>/dev/null; done
+            } | jq -sc '.'
+            ;;
+        apply) [ $# -eq 1 ] || die "usage: sakura style apply <name|file>"; style_apply "$(style_file "$1")" ;;
+        save)
+            [ $# -ge 1 ] && [ -n "$1" ] && [ ${#1} -le 40 ] || die "usage: sakura style save <name> [description]"
+            local id; id=$(style_slug "$1"); [ -n "$id" ] || die "pick a name with some letters or numbers"
+            [ -f "$DIR/config/styles/$id.json" ] && id="$id-mine"
+            mkdir -p "$STYLE_USER_DIR"
+            jq -n --arg name "$1" --arg desc "${2:-Saved from my setup}" \
+                --argjson look "$(cmd_look get)" --argjson theme "$(cmd_theme get)" \
+                --argjson ui "$(cmd_ui get)" --argjson cursor "$(cmd_cursor get)" \
+                '{sakuraStyle: 1, name: $name, description: $desc, look: $look, theme: $theme,
+                  bar: ($ui.bar | {position, mainColor, accentColor, opacity}),
+                  dock: ($ui.dock | {enabled, mode, position, indicators}),
+                  cursor: (if $cursor.kind == "sakura" then ($cursor | {kind, base, outline, size})
+                           else ($cursor | {kind, name, size}) end)}' \
+                > "$STYLE_USER_DIR/$id.json"
+            echo "$id"
+            ;;
+        export)
+            [ $# -eq 2 ] || die "usage: sakura style export <name> <file>"
+            local f out="$2"; f=$(style_file "$1")
+            [[ "$out" == *.json ]] || out="$out.sakura-style.json"
+            jq 'del(.id, .builtin)' "$f" > "$out" || die "couldn't write $out"
+            echo "$out"
+            ;;
+        import)
+            [ $# -eq 1 ] && [ -f "$1" ] || die "usage: sakura style import <file>"
+            [ "$(wc -c < "$1")" -lt 20000 ] || die "that file is too big to be a style"
+            style_check "$1"
+            local id; id=$(style_slug "$(jq -r .name "$1")"); [ -n "$id" ] || id="imported"
+            [ -f "$DIR/config/styles/$id.json" ] && id="$id-imported"
+            local base="$id" k=2
+            while [ -f "$STYLE_USER_DIR/$id.json" ]; do id="$base-$k"; k=$((k + 1)); done
+            mkdir -p "$STYLE_USER_DIR"
+            jq 'del(.id, .builtin)' "$1" > "$STYLE_USER_DIR/$id.json"
+            echo "$id"
+            ;;
+        delete)
+            [ $# -eq 1 ] && [[ "$1" =~ ^[a-z0-9-]{1,40}$ ]] && [ -f "$STYLE_USER_DIR/$1.json" ] || die "only your own styles can be deleted"
+            rm -f "${STYLE_USER_DIR:?}/${1:?}.json"; echo "deleted"
+            ;;
+        *) die "style: list | apply <name|file> | save <name> [description] | export <name> <file> | import <file> | delete <name>" ;;
+    esac
+}
+
 # ---- dock: which apps you use most ------------------------------------------
 # Every launch from the dock or Sakura Search adds one to that app's count in
 # ~/.cache/sakura/app-usage.json; the dock shows the top ones.
@@ -1840,6 +2117,8 @@ sakura — Sakura control
   sakura rebuild [switch|boot|test|dry]   apply changes safely
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
+  sakura style list|apply|save|export|import|delete   one-click looks
+  sakura cursor list|set|size|color|import|remove     your mouse cursor
   sakura setup [open|done]        the first-login setup wizard
   sakura timezone get|list|set    your time zone (needs Apply)
   sakura rollback                 go back to the previous system
@@ -1894,6 +2173,8 @@ case "${1:-help}" in
     apps)           shift; cmd_apps "$@" ;;
     dock)           shift; cmd_dock "$@" ;;
     setup)          shift; cmd_setup "$@" ;;
+    style|styles)   shift; cmd_style "$@" ;;
+    cursor|cursors) shift; cmd_cursor "$@" ;;
     timezone|tz)    shift; cmd_timezone "$@" ;;
     coins)          shift; cmd_coins "$@" ;;
     rebuild)        shift; cmd_rebuild "$@" ;;

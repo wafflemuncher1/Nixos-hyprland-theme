@@ -1,0 +1,40 @@
+{
+  "sakuraStyle": 1,
+  "name": "Midnight",
+  "description": "Deep navy and soft blue. Calm for late nights.",
+  "look": {
+    "gaps_in": 4,
+    "gaps_out": 10,
+    "border_size": 2,
+    "rounding": 10,
+    "blur": true,
+    "blur_size": 8,
+    "inactive_opacity": 90,
+    "shadow": true,
+    "animations": true,
+    "anim_speed": "relaxed"
+  },
+  "theme": {
+    "mode": "accent",
+    "accent": "#89b4fa",
+    "style": "tonal-spot"
+  },
+  "bar": {
+    "position": "top",
+    "mainColor": "#11111b",
+    "accentColor": "#89b4fa",
+    "opacity": 0.9
+  },
+  "dock": {
+    "enabled": true,
+    "mode": "hover",
+    "position": "bottom",
+    "indicators": true
+  },
+  "cursor": {
+    "kind": "sakura",
+    "base": "#1e1e2e",
+    "outline": "#89b4fa",
+    "size": 24
+  }
+}

@@ -67,7 +67,7 @@ Open it with **Super + Shift + S**, from the bar, or by searching for any settin
 |---|---|
 | **Home** | Your hardware at a glance, live CPU / RAM / temperature / storage, battery health, one-click "copy my specs". |
 | **Profile** | Your name, picture and greeting. |
-| **Appearance** | Colors from your wallpaper or one you pick, gaps, borders, blur, rounding, animation speed, the login intro on/off. |
+| **Appearance** | **Styles**: one-click looks (Sakura, Midnight, Minimal, Neon, Wallpaper), save your own, share and import them as files. **Cursor**: Sakura's cursor in any two colors, any installed theme, or import one. Plus colors, gaps, borders, blur, rounding, animation speed and the login intro. |
 | **Bar & Dock** | Bar main and accent colors (color picker), opacity, top or bottom. What shows in the bar, clock style, workspaces, crypto ticker. Dock on/off, hover or always, left/bottom/right, open-app dots, how many apps. |
 | **Keyboard & Input** | Keyboard layouts and switching, key repeat, touchpad, mouse speed, apps that start at login. |
 | **Display & Power** | Resolution, refresh rate and scale (with a 15-second "keep or revert"), brightness, night light, power mode, battery charge limit, screen timeout, what closing the lid does, **Gaming Mode**. |
@@ -181,7 +181,7 @@ sakura help                   # everything else
 ## Roadmap
 
 - [ ] Sakura login screen to match the intro
-- [ ] Style presets (one-click looks), import and share them, custom cursors
+- [x] Style presets (one-click looks), import and share them, custom cursors
 - [ ] Desktop widgets
 - [x] First-login setup wizard (name, region, look, apps, privacy; everything but your name is optional)
 - [ ] Installer ISO
@@ -193,7 +193,7 @@ sakura help                   # everything else
 
 Sakura is made by [wafflemuncher1](https://github.com/wafflemuncher1). It started as a fork of [Illia Miroshnichenko](https://github.com/ilyamiro)'s NixOS configuration and has since been heavily rebuilt.
 
-Built with [NixOS](https://nixos.org), [Hyprland](https://hyprland.org), [Quickshell](https://quickshell.org) and [Matugen](https://github.com/InioX/matugen). App icons in the App Library are from [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) (GPL-3.0).
+The Sakura cursor's shapes are from [Bibata Modern](https://github.com/ful1e5/Bibata_Cursor) (GPL-3.0), recolored on your computer. Built with [NixOS](https://nixos.org), [Hyprland](https://hyprland.org), [Quickshell](https://quickshell.org) and [Matugen](https://github.com/InioX/matugen). App icons in the App Library are from [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) (GPL-3.0).
 
 Copyright (C) 2026 Illia Miroshnichenko
 Copyright (C) 2026 wafflemuncher1
