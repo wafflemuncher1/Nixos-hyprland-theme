@@ -21,6 +21,7 @@ tags: [sakura, roadmap]
 - This vault.
 - Right-click menus (desktop, windows, dock), Super + H minimize, free window style, dock fixes.
 - Task Manager (Ctrl+Shift+Esc) and the gear's quick menu with power options.
+- Speed: Settings builds pages only when opened; big popups compile in the background after login.
 
 ## Parked (not started)
 

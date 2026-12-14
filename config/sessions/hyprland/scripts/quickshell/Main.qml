@@ -75,6 +75,29 @@ PanelWindow {
         visible: false
     }
 
+    // Warm-up. Quickshell loads files through its own URL scheme, so Qt's
+    // compile cache never kicks in: the first time a popup opens after login
+    // its whole file gets compiled (Settings alone is ~6,500 lines, several
+    // seconds on a slow CPU). After login settles, compile the popups people
+    // open most, one at a time in the background. Nothing is shown or
+    // created; the compiled code just waits in memory for the first click.
+    property var warmed: []
+    Timer {
+        id: warmUp
+        interval: 1200; repeat: true
+        property int next: 0
+        readonly property var files: ["sakura/SakuraSettings.qml", "search/SakuraSearch.qml", "network/NetworkPopup.qml",
+            "tasks/TaskManager.qml", "calendar/CalendarPopup.qml", "music/MusicPopup.qml", "volume/VolumePopup.qml",
+            "battery/BatteryPopup.qml", "wallpaper/WallpaperPicker.qml"]
+        onTriggered: {
+            if (next >= files.length) { stop(); return; }
+            let c = Qt.createComponent(files[next], Component.Asynchronous);
+            masterWindow.warmed = masterWindow.warmed.concat([c]);
+            next++;
+        }
+    }
+    Timer { interval: 15000; running: true; onTriggered: warmUp.start() }   // after the intro and login apps
+
     Component.onCompleted: {
         Qt.callLater(() => {
             let widgetsToPreload = [];

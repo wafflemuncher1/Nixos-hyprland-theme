@@ -29,6 +29,14 @@ File: `config/sessions/hyprland/scripts/quickshell/sakura/SakuraSettings.qml` (o
 
 There is also a first-login setup wizard (`setupMode`).
 
+## Pages are built only while open
+
+Each page (and the wizard) sits in a `Loader` with `active: window.tab === window.pX`, so only the open page exists; leaving a page throws it away. That took the window from ~2,550 items to ~210 and creating it from ~300-575 ms to ~10-90 ms (server numbers). Rules that keep it working:
+
+- **Never use a page's ids from outside that page** (shared functions, other pages). The page may not exist. To set or clear a text box from shared code, give the `Field` a `key` and call `window.fieldSet("key", "text")`. To read values, have the page pass them in (e.g. `saveProfile({name: pfName.text, ...})`).
+- Data lives in `window` properties and is fetched in `onTabChanged` for the page being opened, so a page can fill itself from them in `Component.onCompleted`.
+- Inline `component` declarations go at the root of the file, not inside a page.
+
 ## Building blocks (inline components)
 
 `Card`, `Btn` (supports `confirm` for click-twice), `Field`, `Segmented`, `Toggle`, `Stepper` (`displayScale` for percent), `SettingRow`, `ColorPick` (hex, fallback, swatches, `resetLabel`, emits `chosen`), `Empty`, `LookPage` (scrolling 1 or 2 column grid), `StyleTile`.

@@ -163,6 +163,8 @@ Item {
     // Only the name is required; every other step can be skipped, and
     // everything can be changed later in Settings.
     property bool setupMode: false
+    signal fieldSet(string key, string value)
+    property string setupNameDraft: ""
     property int setupStep: 0
     readonly property var setupStepNames: ["Welcome", "You", "Region", "Look", "Apps", "Privacy", "Done"]
     property string setupTz: ""
@@ -206,7 +208,7 @@ Item {
     }
     function setupNext() {
         if (setupStep === 1) {
-            let n = setupNameField.text.trim();
+            let n = setupNameDraft.trim();
             if (n === "") { toast("Type a name first", true); return; }
             enqueue(["sakura", "profile", "set", "name", n], (code) => { if (code === 0) { setupNameSaved = true; profileLoaded = false; refreshProfile(); } });
         }
@@ -221,7 +223,7 @@ Item {
         setupPicks = p;
     }
     function setupSetTz(z) {
-        setupTz = z; setupTzQuery = ""; setupTzField.text = "";
+        setupTz = z; setupTzQuery = ""; fieldSet("setupTzField", "");
         enqueue(["sakura", "timezone", "set", z], (code) => { if (code === 0) { toast("Time zone: " + z); refreshStatus(); } });
     }
     readonly property bool setupNeedsApply: setupAdds.length > 0 || setupRemoves.length > 0 || pending
@@ -472,18 +474,18 @@ Item {
             profile = pr;
             if (!profileLoaded) {
                 profileLoaded = true;
-                pfName.text = pr.name || ""; pfTagline.text = pr.tagline || ""; pfGithub.text = pr.github || "";
-                pfGitName.text = pr.gitName || ""; pfGitEmail.text = pr.gitEmail || "";
+                fieldSet("pfName", pr.name || ""); fieldSet("pfTagline", pr.tagline || ""); fieldSet("pfGithub", pr.github || "");
+                fieldSet("pfGitName", pr.gitName || ""); fieldSet("pfGitEmail", pr.gitEmail || "");
             }
         });
     }
     function refreshAvatars() {
         avatarsCmd.go(["sakura", "profile", "avatars"], (code, out) => { try { avatarChoices = JSON.parse(out); } catch (e) {} });
     }
-    function saveProfile() {
+    function saveProfile(v) {   // v: {name, tagline, github, gitName, gitEmail} from the Profile page
         profileSaveCmd.environment = {
-            "P_NAME": pfName.text.trim(), "P_TAG": pfTagline.text.trim(), "P_GH": pfGithub.text.trim().replace(/^@/, ""),
-            "P_GN": pfGitName.text.trim(), "P_GE": pfGitEmail.text.trim()
+            "P_NAME": String(v.name || "").trim(), "P_TAG": String(v.tagline || "").trim(), "P_GH": String(v.github || "").trim().replace(/^@/, ""),
+            "P_GN": String(v.gitName || "").trim(), "P_GE": String(v.gitEmail || "").trim()
         };
         profileSaveCmd.go(["bash", "-c",
             "sakura profile set name \"$P_NAME\" && sakura profile set tagline \"$P_TAG\" && sakura profile set github \"$P_GH\"" +
@@ -497,7 +499,7 @@ Item {
         path = String(path || "").trim().replace(/^file:\/\//, "").replace(/^~/, Quickshell.env("HOME"));
         if (path === "") return;
         avatarSetCmd.go(["sakura", "profile", "avatar", path], (code, out, err) => {
-            if (code === 0) { toast("New picture set, lock screen too"); avatarRev++; avatarPath.text = ""; refreshProfile(); }
+            if (code === 0) { toast("New picture set, lock screen too"); avatarRev++; fieldSet("avatarPath", ""); refreshProfile(); }
             else toast(niceErr(out, err, "Couldn't use that picture"), true);
         });
     }
@@ -556,7 +558,7 @@ Item {
     }
     function searchEverything(q) {
         tab = pApps;
-        Qt.callLater(() => { appSearch.text = q; search(q); });
+        Qt.callLater(() => { fieldSet("appSearch", q); search(q); });
     }
 
     // ---- Keyboard & Input ----
@@ -1037,7 +1039,7 @@ Item {
         value = String(value || "").trim().replace(/[$,%€£¥]/g, "");
         if (alertCoin === "" || value === "" || isNaN(Number(value))) { toast("Pick a coin and type a number", true); return; }
         enqueue(["sakura", "markets", "alert-add", alertCoin, alertType, value], (code) => {
-            if (code === 0) { toast("Alert set"); alertValue.text = ""; }
+            if (code === 0) { toast("Alert set"); fieldSet("alertValue", ""); }
             refreshMarkets();
         });
     }
@@ -1105,7 +1107,7 @@ Item {
         let args = ["sakura", "secrets", "import-vpn", path];
         if (deleteOriginal) args.push("--delete-original");
         importCmd.go(args, (code, out, err) => {
-            if (code === 0) { toast(lastLine(out.split("\n")[0])); refreshSecrets(); manualPath.text = ""; }
+            if (code === 0) { toast(lastLine(out.split("\n")[0])); refreshSecrets(); fieldSet("manualPath", ""); }
             else toast(niceErr(out, err, "Import failed"), true);
         });
     }
@@ -1115,7 +1117,7 @@ Item {
         secretSetCmd.environment = { "SAKURA_KEY_NAME": name, "SAKURA_KEY_VALUE": value };
         secretSetCmd.go(["bash", "-c", "printf '%s' \"$SAKURA_KEY_VALUE\" | sakura secrets set \"$SAKURA_KEY_NAME\""], (code, out, err) => {
             secretSetCmd.environment = { "SAKURA_KEY_NAME": null, "SAKURA_KEY_VALUE": null };
-            if (code === 0) { toast("Saved key " + name); keyName.text = ""; keyValue.text = ""; refreshSecrets(); }
+            if (code === 0) { toast("Saved key " + name); fieldSet("keyName", ""); fieldSet("keyValue", ""); refreshSecrets(); }
             else toast(niceErr(out, err, "Couldn't save the key"), true);
         });
     }
@@ -1130,7 +1132,7 @@ Item {
         saving = true;
         saveCmd.go(["sakura", "save", String(msg || "").trim() || "Update from Sakura settings"], (code, out, err) => {
             saving = false;
-            if (code === 0) { toast(lastLine(out)); gitMsg.text = ""; refreshStatus(); }
+            if (code === 0) { toast(lastLine(out)); fieldSet("gitMsg", ""); refreshStatus(); }
             else toast(niceErr(out, err, "Save failed"), true);
         });
     }
@@ -1254,8 +1256,228 @@ Item {
         }
     }
 
+    // (these used to live inside their pages; pages are now built only when open)
+    component Pill: Rectangle {
+        property alias text: pt.text
+        property color fg: barPv.pvInk
+        height: window.s(26); width: pt.implicitWidth + window.s(18); radius: window.s(8)
+        color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+        border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+        Text { id: pt; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: parent.fg }
+    }
+
+    component LibCard: Rectangle {
+        id: lc
+        property var app: ({})
+        property bool big: false
+        readonly property bool have: window.hasApp(lc.app.attr)
+        readonly property bool busy: window.busyApp === lc.app.attr
+        implicitHeight: lc.big ? window.s(150) : window.s(84)
+        radius: window.s(16)
+        color: lcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
+        border.width: 1; border.color: lc.have ? window.alpha(window.green, 0.35) : window.alpha(window.text, 0.06)
+        Behavior on color { ColorAnimation { duration: 140 } }
+        MouseArea { id: lcMa; anchors.fill: parent; hoverEnabled: true }
+
+        GridLayout {
+            anchors.fill: parent
+            anchors.margins: window.s(lc.big ? 16 : 12)
+            columns: lc.big ? 1 : 3
+            rowSpacing: window.s(8); columnSpacing: window.s(12)
+
+            RowLayout {
+                Layout.columnSpan: 1
+                spacing: window.s(12)
+                Layout.fillWidth: lc.big
+                // icon, or a letter tile when there's no icon
+                Item {
+                    Layout.preferredWidth: window.s(lc.big ? 52 : 46); Layout.preferredHeight: Layout.preferredWidth
+                    Image {
+                        anchors.fill: parent
+                        visible: lc.app.icon !== ""
+                        source: lc.app.icon ? "assets/apps/" + lc.app.icon + ".svg" : ""
+                        sourceSize.width: width * 2; sourceSize.height: height * 2
+                        fillMode: Image.PreserveAspectFit; smooth: true
+                    }
+                    Rectangle {
+                        anchors.fill: parent; visible: lc.app.icon === ""
+                        radius: width * 0.28; color: window.alpha(window.pink, 0.22)
+                        Text { anchors.centerIn: parent; text: (lc.app.name || "?").charAt(0); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.48; font.weight: Font.Black; color: window.pink }
+                    }
+                }
+                ColumnLayout {
+                    visible: lc.big
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                    spacing: 0
+                    Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Text { text: lc.app.cat || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.pink }
+                }
+            }
+            ColumnLayout {
+                visible: !lc.big
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                spacing: window.s(2)
+                Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
+                Text { text: lc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; Layout.fillWidth: true }
+            }
+            Text {
+                visible: lc.big
+                Layout.fillWidth: true
+                Layout.preferredHeight: window.s(30)
+                verticalAlignment: Text.AlignTop
+                text: lc.app.desc || ""
+                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+            }
+            Btn {
+                Layout.alignment: lc.big ? Qt.AlignLeft : Qt.AlignVCenter
+                primary: !lc.have
+                tint: lc.have ? (lcMa.containsMouse ? window.red : window.green) : window.pink
+                label: lc.have ? (lcMa.containsMouse ? "Remove" : "Added") : "Get"
+                icon: lc.have ? (lcMa.containsMouse ? window.iClose : window.iCheck) : window.iPlus
+                busy: lc.busy
+                enabled: window.busyApp === "" || lc.busy
+                onClicked: lc.have ? window.removeApp(lc.app.attr) : window.addApp(lc.app.attr)
+            }
+        }
+    }
+
+    component MyAppCard: Rectangle {
+        id: mc
+        property var app: ({})
+        readonly property bool busy: window.busyApp === mc.app.attr
+        implicitHeight: window.s(118)
+        radius: window.s(16)
+        color: mcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
+        border.width: 1; border.color: mc.app.mine ? window.alpha(window.pink, 0.22) : window.alpha(window.text, 0.06)
+        Behavior on color { ColorAnimation { duration: 140 } }
+        MouseArea { id: mcMa; anchors.fill: parent; hoverEnabled: true }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: window.s(12)
+            spacing: window.s(8)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: window.s(12)
+                Item {
+                    Layout.preferredWidth: window.s(42); Layout.preferredHeight: window.s(42)
+                    Image {
+                        id: mcImg
+                        anchors.fill: parent
+                        source: mc.app.icon ? "assets/apps/" + mc.app.icon + ".svg"
+                              : (mc.app.sysIcon ? (String(mc.app.sysIcon).startsWith("/") ? "file://" + mc.app.sysIcon : "image://icon/" + mc.app.sysIcon) : "")
+                        sourceSize.width: width * 2; sourceSize.height: height * 2
+                        fillMode: Image.PreserveAspectFit; smooth: true; asynchronous: true
+                        visible: status === Image.Ready
+                    }
+                    Rectangle {
+                        anchors.fill: parent; visible: mcImg.status !== Image.Ready
+                        radius: width * 0.28; color: window.alpha(window.pink, 0.22)
+                        Text { anchors.centerIn: parent; text: String(mc.app.name || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.46; font.weight: Font.Black; color: window.pink }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    spacing: window.s(2)
+                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                }
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: window.s(6)
+                Btn {
+                    visible: !!mc.app.cmd
+                    label: "Open"; icon: window.iRocket
+                    onClicked: Quickshell.execDetached(["hyprctl", "dispatch", "exec", "--", mc.app.cmd])
+                }
+                Item { Layout.fillWidth: true }
+                Btn {
+                    visible: mc.app.mine
+                    label: mc.busy ? "Removing" : "Uninstall"
+                    icon: window.iDelete
+                    tint: window.red
+                    busy: mc.busy
+                    confirm: true; confirmLabel: "Sure?"
+                    enabled: window.busyApp === "" || mc.busy
+                    onClicked: window.removeApp(mc.app.attr)
+                }
+                Text {
+                    visible: !mc.app.mine
+                    text: "Part of Sakura"
+                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                }
+            }
+        }
+    }
+
+    component CreditRow: RowLayout {
+        id: cr
+        property string name: ""
+        property string what: ""
+        property string url: ""
+        Layout.fillWidth: true
+        spacing: window.s(10)
+        Rectangle { Layout.preferredWidth: window.s(6); Layout.preferredHeight: window.s(6); radius: 3; color: window.pink }
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            spacing: 0
+            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: cr.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: cr.what; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+        }
+        Text {
+            visible: cr.url !== ""
+            text: "open ↗"
+            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold
+            color: crMa.containsMouse ? window.pink : window.overlay1
+            MouseArea { id: crMa; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.openUrl(cr.url) }
+        }
+    }
+
+    component StepTitle: ColumnLayout {
+        property string title: ""
+        property string sub: ""
+        Layout.fillWidth: true
+        spacing: window.s(6)
+        Text { text: parent.title; font.family: "JetBrains Mono"; font.pixelSize: window.s(26); font.weight: Font.Black; color: window.text }
+        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: parent.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0; lineHeight: 1.25 }
+    }
+
+    component PickRow: Rectangle {
+        id: pr
+        property string label: ""
+        property string sub: ""
+        property bool sel: false
+        signal picked()
+        Layout.fillWidth: true
+        implicitHeight: window.s(46)
+        radius: window.s(12)
+        color: pr.sel ? window.alpha(window.pink, 0.14) : (prMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+        border.width: 1; border.color: pr.sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+        RowLayout {
+            anchors.fill: parent; anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(14)
+            spacing: window.s(10)
+            Rectangle {
+                Layout.preferredWidth: window.s(16); Layout.preferredHeight: window.s(16); radius: width / 2
+                color: "transparent"; border.width: 2; border.color: pr.sel ? window.pink : window.overlay0
+                Rectangle { anchors.centerIn: parent; width: parent.width - window.s(8); height: width; radius: width / 2; color: window.pink; visible: pr.sel }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 0
+                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: pr.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                Text { visible: pr.sub !== ""; Layout.fillWidth: true; elide: Text.ElideRight; text: pr.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+            }
+        }
+        MouseArea { id: prMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pr.picked() }
+    }
+
     component Field: Rectangle {
         id: fld
+        // Pages are only built while open, so shared code can't reach a
+        // field by id. It calls window.fieldSet("key", "text") instead and
+        // whichever field has that key (if its page is open) takes it.
+        property string key: ""
+        Connections { target: window; enabled: fld.key !== ""; function onFieldSet(k, v) { if (k === fld.key) fld.text = v; } }
         property alias text: inp.text
         property alias input: inp
         property string placeholder: ""
@@ -2168,2779 +2390,2695 @@ Item {
                         // =====================================================
                         // HOME
                         // =====================================================
-                        Flickable {
-                            id: homeFlick
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            visible: window.tab === window.pHome
-                            contentWidth: width
-                            contentHeight: homeCol.implicitHeight
-                            clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            active: window.tab === window.pHome
+                            visible: active
+                            sourceComponent: Component {
+                            Flickable {
+                                id: homeFlick
+                                anchors.fill: parent
+                                visible: window.tab === window.pHome
+                                contentWidth: width
+                                contentHeight: homeCol.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                            ColumnLayout {
-                                id: homeCol
-                                width: homeFlick.width - window.s(4)
-                                spacing: window.s(14)
+                                ColumnLayout {
+                                    id: homeCol
+                                    width: homeFlick.width - window.s(4)
+                                    spacing: window.s(14)
 
-                                // ---- hero ----
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(172)
-                                    radius: window.s(20)
-                                    clip: true
-                                    border.width: 1; border.color: window.alpha(window.pink, 0.25)
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: window.alpha(window.pink, 0.17) }
-                                        GradientStop { position: 0.55; color: window.alpha(window.mauve, 0.06) }
-                                        GradientStop { position: 1.0; color: window.alpha(window.surface0, 0.3) }
-                                    }
-
-                                    Image {
-                                        anchors.right: parent.right; anchors.rightMargin: -window.s(40)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: window.s(420); height: window.s(220)
-                                        source: "assets/sakura-logo.svg"
-                                        sourceSize.width: width; sourceSize.height: height
-                                        fillMode: Image.PreserveAspectFit; opacity: 0.08
-                                        SequentialAnimation on rotation {
-                                            loops: Animation.Infinite
-                                            NumberAnimation { to: 2; duration: 5000; easing.type: Easing.InOutSine }
-                                            NumberAnimation { to: -2; duration: 5000; easing.type: Easing.InOutSine }
+                                    // ---- hero ----
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(172)
+                                        radius: window.s(20)
+                                        clip: true
+                                        border.width: 1; border.color: window.alpha(window.pink, 0.25)
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0.0; color: window.alpha(window.pink, 0.17) }
+                                            GradientStop { position: 0.55; color: window.alpha(window.mauve, 0.06) }
+                                            GradientStop { position: 1.0; color: window.alpha(window.surface0, 0.3) }
                                         }
-                                    }
 
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: window.s(24)
-                                        spacing: window.s(22)
-
-                                        Item {
-                                            Layout.preferredWidth: window.s(112); Layout.preferredHeight: window.s(112)
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: parent.width * 1.25; height: width; radius: width / 2
-                                                color: window.pink; opacity: 0.1
-                                                SequentialAnimation on scale {
-                                                    loops: Animation.Infinite
-                                                    NumberAnimation { to: 1.1; duration: 2200; easing.type: Easing.InOutSine }
-                                                    NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutSine }
-                                                }
+                                        Image {
+                                            anchors.right: parent.right; anchors.rightMargin: -window.s(40)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: window.s(420); height: window.s(220)
+                                            source: "assets/sakura-logo.svg"
+                                            sourceSize.width: width; sourceSize.height: height
+                                            fillMode: Image.PreserveAspectFit; opacity: 0.08
+                                            SequentialAnimation on rotation {
+                                                loops: Animation.Infinite
+                                                NumberAnimation { to: 2; duration: 5000; easing.type: Easing.InOutSine }
+                                                NumberAnimation { to: -2; duration: 5000; easing.type: Easing.InOutSine }
                                             }
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                color: window.alpha(window.pink, 0.16)
-                                                border.width: 2; border.color: window.alpha(window.pink, 0.55)
-                                                Image {
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: window.s(24)
+                                            spacing: window.s(22)
+
+                                            Item {
+                                                Layout.preferredWidth: window.s(112); Layout.preferredHeight: window.s(112)
+                                                Rectangle {
                                                     anchors.centerIn: parent
-                                                    width: parent.width * 1.45; height: parent.height * 1.45
-                                                    source: "assets/sakura-logo.svg"
-                                                    sourceSize.width: width * 2; sourceSize.height: height * 2
-                                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                                                    SequentialAnimation on rotation {
+                                                    width: parent.width * 1.25; height: width; radius: width / 2
+                                                    color: window.pink; opacity: 0.1
+                                                    SequentialAnimation on scale {
                                                         loops: Animation.Infinite
-                                                        NumberAnimation { to: 4; duration: 3400; easing.type: Easing.InOutSine }
-                                                        NumberAnimation { to: -4; duration: 3400; easing.type: Easing.InOutSine }
+                                                        NumberAnimation { to: 1.1; duration: 2200; easing.type: Easing.InOutSine }
+                                                        NumberAnimation { to: 1.0; duration: 2200; easing.type: Easing.InOutSine }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    radius: width / 2
+                                                    color: window.alpha(window.pink, 0.16)
+                                                    border.width: 2; border.color: window.alpha(window.pink, 0.55)
+                                                    Image {
+                                                        anchors.centerIn: parent
+                                                        width: parent.width * 1.45; height: parent.height * 1.45
+                                                        source: "assets/sakura-logo.svg"
+                                                        sourceSize.width: width * 2; sourceSize.height: height * 2
+                                                        fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                                                        SequentialAnimation on rotation {
+                                                            loops: Animation.Infinite
+                                                            NumberAnimation { to: 4; duration: 3400; easing.type: Easing.InOutSine }
+                                                            NumberAnimation { to: -4; duration: 3400; easing.type: Easing.InOutSine }
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            spacing: window.s(3)
-                                            RowLayout {
-                                                spacing: window.s(10)
-                                                Text { text: "Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(38); font.weight: Font.Black; color: window.text }
-                                                Rectangle {
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    implicitWidth: verT.implicitWidth + window.s(14); implicitHeight: window.s(22)
-                                                    radius: height / 2
-                                                    color: window.alpha(window.pink, 0.2)
-                                                    Text { id: verT; anchors.centerIn: parent; text: "v" + (window.sys.sakura || "…"); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink }
-                                                }
-                                            }
-                                            Text {
-                                                Layout.fillWidth: true; elide: Text.ElideRight
-                                                text: "NixOS " + (window.sys.nixos ? window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "…")
-                                                      + "  ·  Hyprland " + (window.sys.hyprland || "…")
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
-                                            }
-                                            Item { Layout.preferredHeight: window.s(6) }
-                                            RowLayout {
-                                                spacing: window.s(9)
-                                                Avatar {
-                                                    Layout.preferredWidth: window.s(28); Layout.preferredHeight: window.s(28)
-                                                    url: window.avatarUrl
-                                                    initial: (window.firstName || window.sys.user || "?").charAt(0)
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                spacing: window.s(3)
+                                                RowLayout {
+                                                    spacing: window.s(10)
+                                                    Text { text: "Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(38); font.weight: Font.Black; color: window.text }
+                                                    Rectangle {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        implicitWidth: verT.implicitWidth + window.s(14); implicitHeight: window.s(22)
+                                                        radius: height / 2
+                                                        color: window.alpha(window.pink, 0.2)
+                                                        Text { id: verT; anchors.centerIn: parent; text: "v" + (window.sys.sakura || "…"); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink }
+                                                    }
                                                 }
                                                 Text {
-                                                    text: window.greeting() + (window.firstName ? ", " + window.firstName : "")
-                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                                    text: "NixOS " + (window.sys.nixos ? window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "…")
+                                                          + "  ·  Hyprland " + (window.sys.hyprland || "…")
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
+                                                }
+                                                Item { Layout.preferredHeight: window.s(6) }
+                                                RowLayout {
+                                                    spacing: window.s(9)
+                                                    Avatar {
+                                                        Layout.preferredWidth: window.s(28); Layout.preferredHeight: window.s(28)
+                                                        url: window.avatarUrl
+                                                        initial: (window.firstName || window.sys.user || "?").charAt(0)
+                                                    }
+                                                    Text {
+                                                        text: window.greeting() + (window.firstName ? ", " + window.firstName : "")
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                                    }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                                    text: (window.profile.tagline ? window.profile.tagline + "  ·  " : "")
+                                                          + "up " + window.upTime(window.sys.uptime)
+                                                          + (window.sys.packages ? "  ·  " + window.sys.packages + " packages" : "")
+                                                          + (window.sys.generation ? "  ·  version #" + window.sys.generation : "")
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.overlay1
                                                 }
                                             }
-                                            Text {
-                                                Layout.fillWidth: true; elide: Text.ElideRight
-                                                text: (window.profile.tagline ? window.profile.tagline + "  ·  " : "")
-                                                      + "up " + window.upTime(window.sys.uptime)
-                                                      + (window.sys.packages ? "  ·  " + window.sys.packages + " packages" : "")
-                                                      + (window.sys.generation ? "  ·  version #" + window.sys.generation : "")
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.overlay1
+
+                                            ColumnLayout {
+                                                spacing: window.s(8)
+                                                Btn { Layout.fillWidth: true; label: "Copy specs"; icon: window.iCopy; busy: specsCmd.running; onClicked: window.copySpecs() }
+                                                Btn { Layout.fillWidth: true; label: "Edit profile"; icon: window.iEdit; tint: window.mauve; onClicked: window.tab = window.pProfile }
                                             }
                                         }
+                                    }
 
-                                        ColumnLayout {
-                                            spacing: window.s(8)
-                                            Btn { Layout.fillWidth: true; label: "Copy specs"; icon: window.iCopy; busy: specsCmd.running; onClicked: window.copySpecs() }
-                                            Btn { Layout.fillWidth: true; label: "Edit profile"; icon: window.iEdit; tint: window.mauve; onClicked: window.tab = window.pProfile }
+                                    // ---- live ----
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(12)
+                                        Gauge {
+                                            label: "CPU"; icon: window.iCpu; tint: window.blue
+                                            value: window.live.cpu / 100
+                                            big: window.live.cpu + "%"
+                                            sub: window.sys.threads ? (window.sys.threads + " threads") : ""
+                                        }
+                                        Gauge {
+                                            label: "MEMORY"; icon: window.iRam; tint: window.mauve
+                                            value: window.live.ramPct / 100
+                                            big: window.live.ramGb + " GB"
+                                            sub: window.sys.ramBytes ? ("of " + window.gb(window.sys.ramBytes) + " used") : ""
+                                        }
+                                        Gauge {
+                                            readonly property int t: window.live.temp
+                                            label: "TEMP"; icon: window.iTemp
+                                            tint: t >= 80 ? window.red : (t >= 60 ? window.peach : window.teal)
+                                            value: t / 100
+                                            big: t > 0 ? (t + "°C") : "…"
+                                            sub: t <= 0 ? "" : (t >= 80 ? "hot" : (t >= 60 ? "warm" : "cool"))
+                                        }
+                                        Gauge {
+                                            readonly property var d: window.sys.disk || ({ total: 0, used: 0, free: 0 })
+                                            label: "STORAGE"; icon: window.iDisk
+                                            tint: (d.total > 0 && d.used / d.total > 0.9) ? window.red : window.green
+                                            value: d.total > 0 ? d.used / d.total : 0
+                                            big: d.total > 0 ? window.gb(d.free) : "…"
+                                            sub: d.total > 0 ? ("free of " + window.gb(d.total)) : ""
+                                        }
+                                    }
+
+                                    // ---- hardware & software ----
+                                    Text {
+                                        Layout.topMargin: window.s(4)
+                                        text: "THIS COMPUTER"
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; font.letterSpacing: 1.2
+                                        color: window.overlay1
+                                    }
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: 3
+                                        columnSpacing: window.s(12)
+                                        rowSpacing: window.s(12)
+
+                                        Spec { label: "DEVICE"; icon: window.iLaptop; tint: window.pink; value: window.sys.device || "Unknown device"; sub: window.sys.host || "" }
+                                        Spec {
+                                            label: "PROCESSOR"; icon: window.iCpu; tint: window.blue
+                                            value: window.sys.cpu || ""
+                                            sub: window.sys.cores ? (window.sys.cores + " cores · " + window.sys.threads + " threads") : ""
+                                        }
+                                        Spec {
+                                            readonly property var g: window.sys.gpus || []
+                                            label: "GRAPHICS"; icon: window.iGpu; tint: window.mauve
+                                            value: g.length ? g[0] : "Unknown"
+                                            sub: g.length > 1 ? ("+ " + g.slice(1).join(", ")) : ""
+                                        }
+                                        Spec { label: "MEMORY"; icon: window.iRam; tint: window.teal; value: window.sys.ramBytes ? window.gb(window.sys.ramBytes) + " RAM" : ""; sub: "" }
+                                        Spec {
+                                            readonly property var d: window.sys.disk || ({})
+                                            label: "STORAGE"; icon: window.iDisk; tint: window.green
+                                            value: d.total ? window.gb(d.total) + " drive" : ""
+                                            sub: d.total ? (window.gb(d.free) + " free") : ""
+                                        }
+                                        Spec {
+                                            readonly property var sc: (window.sys.screens || [])
+                                            label: "DISPLAY"; icon: window.iMonitor; tint: window.blue
+                                            value: sc.length ? (sc[0].width + "×" + sc[0].height + " @ " + sc[0].refresh + "Hz") : ""
+                                            sub: sc.length ? ("scale " + sc[0].scale + (sc.length > 1 ? "  ·  +" + (sc.length - 1) + " more" : "")) : ""
+                                        }
+                                        Spec {
+                                            readonly property var b: (window.sys.batteries || [])[0]
+                                            visible: b !== undefined
+                                            label: "BATTERY"; icon: window.iBattery; tint: window.green
+                                            value: b ? (b.percent + "%  ·  " + String(b.status || "").toLowerCase()) : ""
+                                            sub: b ? ((b.health !== null ? b.health + "% health" : "")
+                                                      + (b.cycles !== null ? "  ·  " + b.cycles + " cycles" : "")
+                                                      + (b.limit !== null && b.limit < 100 ? "  ·  max " + b.limit + "%" : "")) : ""
+                                        }
+                                        Spec {
+                                            label: "SYSTEM"; icon: window.iNix; tint: window.blue
+                                            value: window.sys.nixos ? "NixOS " + window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : ""
+                                            sub: window.sys.kernel ? "kernel " + window.sys.kernel : ""
+                                        }
+                                        Spec {
+                                            label: "DESKTOP"; icon: window.iLinux; tint: window.peach
+                                            value: window.sys.hyprland ? "Hyprland " + window.sys.hyprland : "Hyprland"
+                                            sub: window.sys.shell ? (window.sys.shell + " shell") : ""
                                         }
                                     }
                                 }
-
-                                // ---- live ----
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(12)
-                                    Gauge {
-                                        label: "CPU"; icon: window.iCpu; tint: window.blue
-                                        value: window.live.cpu / 100
-                                        big: window.live.cpu + "%"
-                                        sub: window.sys.threads ? (window.sys.threads + " threads") : ""
-                                    }
-                                    Gauge {
-                                        label: "MEMORY"; icon: window.iRam; tint: window.mauve
-                                        value: window.live.ramPct / 100
-                                        big: window.live.ramGb + " GB"
-                                        sub: window.sys.ramBytes ? ("of " + window.gb(window.sys.ramBytes) + " used") : ""
-                                    }
-                                    Gauge {
-                                        readonly property int t: window.live.temp
-                                        label: "TEMP"; icon: window.iTemp
-                                        tint: t >= 80 ? window.red : (t >= 60 ? window.peach : window.teal)
-                                        value: t / 100
-                                        big: t > 0 ? (t + "°C") : "…"
-                                        sub: t <= 0 ? "" : (t >= 80 ? "hot" : (t >= 60 ? "warm" : "cool"))
-                                    }
-                                    Gauge {
-                                        readonly property var d: window.sys.disk || ({ total: 0, used: 0, free: 0 })
-                                        label: "STORAGE"; icon: window.iDisk
-                                        tint: (d.total > 0 && d.used / d.total > 0.9) ? window.red : window.green
-                                        value: d.total > 0 ? d.used / d.total : 0
-                                        big: d.total > 0 ? window.gb(d.free) : "…"
-                                        sub: d.total > 0 ? ("free of " + window.gb(d.total)) : ""
-                                    }
-                                }
-
-                                // ---- hardware & software ----
-                                Text {
-                                    Layout.topMargin: window.s(4)
-                                    text: "THIS COMPUTER"
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; font.letterSpacing: 1.2
-                                    color: window.overlay1
-                                }
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    columns: 3
-                                    columnSpacing: window.s(12)
-                                    rowSpacing: window.s(12)
-
-                                    Spec { label: "DEVICE"; icon: window.iLaptop; tint: window.pink; value: window.sys.device || "Unknown device"; sub: window.sys.host || "" }
-                                    Spec {
-                                        label: "PROCESSOR"; icon: window.iCpu; tint: window.blue
-                                        value: window.sys.cpu || ""
-                                        sub: window.sys.cores ? (window.sys.cores + " cores · " + window.sys.threads + " threads") : ""
-                                    }
-                                    Spec {
-                                        readonly property var g: window.sys.gpus || []
-                                        label: "GRAPHICS"; icon: window.iGpu; tint: window.mauve
-                                        value: g.length ? g[0] : "Unknown"
-                                        sub: g.length > 1 ? ("+ " + g.slice(1).join(", ")) : ""
-                                    }
-                                    Spec { label: "MEMORY"; icon: window.iRam; tint: window.teal; value: window.sys.ramBytes ? window.gb(window.sys.ramBytes) + " RAM" : ""; sub: "" }
-                                    Spec {
-                                        readonly property var d: window.sys.disk || ({})
-                                        label: "STORAGE"; icon: window.iDisk; tint: window.green
-                                        value: d.total ? window.gb(d.total) + " drive" : ""
-                                        sub: d.total ? (window.gb(d.free) + " free") : ""
-                                    }
-                                    Spec {
-                                        readonly property var sc: (window.sys.screens || [])
-                                        label: "DISPLAY"; icon: window.iMonitor; tint: window.blue
-                                        value: sc.length ? (sc[0].width + "×" + sc[0].height + " @ " + sc[0].refresh + "Hz") : ""
-                                        sub: sc.length ? ("scale " + sc[0].scale + (sc.length > 1 ? "  ·  +" + (sc.length - 1) + " more" : "")) : ""
-                                    }
-                                    Spec {
-                                        readonly property var b: (window.sys.batteries || [])[0]
-                                        visible: b !== undefined
-                                        label: "BATTERY"; icon: window.iBattery; tint: window.green
-                                        value: b ? (b.percent + "%  ·  " + String(b.status || "").toLowerCase()) : ""
-                                        sub: b ? ((b.health !== null ? b.health + "% health" : "")
-                                                  + (b.cycles !== null ? "  ·  " + b.cycles + " cycles" : "")
-                                                  + (b.limit !== null && b.limit < 100 ? "  ·  max " + b.limit + "%" : "")) : ""
-                                    }
-                                    Spec {
-                                        label: "SYSTEM"; icon: window.iNix; tint: window.blue
-                                        value: window.sys.nixos ? "NixOS " + window.sys.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : ""
-                                        sub: window.sys.kernel ? "kernel " + window.sys.kernel : ""
-                                    }
-                                    Spec {
-                                        label: "DESKTOP"; icon: window.iLinux; tint: window.peach
-                                        value: window.sys.hyprland ? "Hyprland " + window.sys.hyprland : "Hyprland"
-                                        sub: window.sys.shell ? (window.sys.shell + " shell") : ""
-                                    }
-                                }
+                            }
                             }
                         }
 
                         // =====================================================
                         // PROFILE
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pProfile
+                            active: window.tab === window.pProfile
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pProfile
 
-                            Flickable {
-                                id: pfLeftFlick
-                                Layout.preferredWidth: window.s(360)
-                                Layout.maximumWidth: window.s(360)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: pfLeft.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Flickable {
+                                    id: pfLeftFlick
+                                    Layout.preferredWidth: window.s(360)
+                                    Layout.maximumWidth: window.s(360)
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: pfLeft.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                ColumnLayout {
-                                    id: pfLeft
-                                    width: pfLeftFlick.width - window.s(4)
-                                    spacing: window.s(14)
+                                    ColumnLayout {
+                                        id: pfLeft
+                                        width: pfLeftFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Picture"
-                                        icon: window.iImage
-                                        subtitle: "Shows here, on Home, and on your lock screen."
-
-                                        Avatar {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            Layout.preferredWidth: window.s(128); Layout.preferredHeight: window.s(128)
-                                            url: window.avatarUrl
-                                            initial: (window.firstName || window.profile.user || "?").charAt(0)
-                                        }
-                                        Text {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: window.profile.name || "…"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(17); font.weight: Font.Black; color: window.text
-                                        }
-                                        Text {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "@" + (window.profile.user || "…") + "  ·  " + (window.profile.host || "…")
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                        }
-
-                                        Text {
-                                            Layout.topMargin: window.s(6)
-                                            visible: window.avatarChoices.length > 0
-                                            text: "PICK ONE FROM YOUR PICTURES & DOWNLOADS"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                        }
-                                        GridLayout {
-                                            visible: window.avatarChoices.length > 0
+                                        Card {
                                             Layout.fillWidth: true
-                                            columns: 5
-                                            columnSpacing: window.s(8); rowSpacing: window.s(8)
-                                            Repeater {
-                                                model: window.avatarChoices.slice(0, 15)
-                                                delegate: Rectangle {
-                                                    id: pic
-                                                    required property var modelData
-                                                    Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56)
-                                                    radius: window.s(12)
-                                                    color: window.alpha(window.surface1, 0.5)
-                                                    border.width: picMa.containsMouse ? 2 : 0
-                                                    border.color: window.pink
-                                                    clip: true
-                                                    Image {
-                                                        anchors.fill: parent; anchors.margins: parent.border.width
-                                                        source: "file://" + pic.modelData
-                                                        fillMode: Image.PreserveAspectCrop
-                                                        sourceSize.width: 128; sourceSize.height: 128
-                                                        asynchronous: true
+                                            title: "Picture"
+                                            icon: window.iImage
+                                            subtitle: "Shows here, on Home, and on your lock screen."
+
+                                            Avatar {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                Layout.preferredWidth: window.s(128); Layout.preferredHeight: window.s(128)
+                                                url: window.avatarUrl
+                                                initial: (window.firstName || window.profile.user || "?").charAt(0)
+                                            }
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: window.profile.name || "…"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(17); font.weight: Font.Black; color: window.text
+                                            }
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: "@" + (window.profile.user || "…") + "  ·  " + (window.profile.host || "…")
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                            }
+
+                                            Text {
+                                                Layout.topMargin: window.s(6)
+                                                visible: window.avatarChoices.length > 0
+                                                text: "PICK ONE FROM YOUR PICTURES & DOWNLOADS"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                            GridLayout {
+                                                visible: window.avatarChoices.length > 0
+                                                Layout.fillWidth: true
+                                                columns: 5
+                                                columnSpacing: window.s(8); rowSpacing: window.s(8)
+                                                Repeater {
+                                                    model: window.avatarChoices.slice(0, 15)
+                                                    delegate: Rectangle {
+                                                        id: pic
+                                                        required property var modelData
+                                                        Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56)
+                                                        radius: window.s(12)
+                                                        color: window.alpha(window.surface1, 0.5)
+                                                        border.width: picMa.containsMouse ? 2 : 0
+                                                        border.color: window.pink
+                                                        clip: true
+                                                        Image {
+                                                            anchors.fill: parent; anchors.margins: parent.border.width
+                                                            source: "file://" + pic.modelData
+                                                            fillMode: Image.PreserveAspectCrop
+                                                            sourceSize.width: 128; sourceSize.height: 128
+                                                            asynchronous: true
+                                                        }
+                                                        MouseArea { id: picMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(pic.modelData) }
                                                     }
-                                                    MouseArea { id: picMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(pic.modelData) }
                                                 }
                                             }
+                                            Text {
+                                                visible: window.avatarChoices.length === 0
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Save a picture in Pictures or Downloads and it shows up here to pick."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Field { id: avatarPath; key: "avatarPath"; Layout.fillWidth: true; icon: window.iImage; placeholder: "…or paste an image path"; onAccepted: window.setAvatar(text) }
+                                                Btn { label: "Use"; enabled: avatarPath.text.trim() !== ""; busy: avatarSetCmd.running; onClicked: window.setAvatar(avatarPath.text) }
+                                            }
                                         }
-                                        Text {
-                                            visible: window.avatarChoices.length === 0
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Save a picture in Pictures or Downloads and it shows up here to pick."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                    }
+                                }
+
+                                Flickable {
+                                    id: pfRightFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: pfRight.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: pfRight
+                                        width: pfRightFlick.width - window.s(4)
+                                        spacing: window.s(14)
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "About you"
+                                            icon: window.iUser
+                                            tint: window.mauve
+                                            Text { text: "Display name"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                            Field { id: pfName; key: "pfName"; Component.onCompleted: { text = window.profile.name || ""; pfTagline.text = window.profile.tagline || ""; pfGithub.text = window.profile.github || ""; pfGitName.text = window.profile.gitName || ""; pfGitEmail.text = window.profile.gitEmail || ""; } Layout.fillWidth: true; placeholder: "What should Sakura call you?" }
+                                            Text { text: "Tagline"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                            Field { id: pfTagline; key: "pfTagline"; Layout.fillWidth: true; placeholder: "A short line about you (shows on Home)" }
+                                            Text { text: "GitHub username"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
+                                            Field { id: pfGithub; key: "pfGithub"; Layout.fillWidth: true; icon: window.iGit; placeholder: "your GitHub username" }
                                         }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Git identity"
+                                            icon: window.iBranch
+                                            tint: window.teal
+                                            subtitle: "The name and email on your commits when you Save & push. GitHub's private noreply email works here."
+                                            Field { id: pfGitName; key: "pfGitName"; Layout.fillWidth: true; icon: window.iUser; placeholder: "Name on your commits" }
+                                            Field { id: pfGitEmail; key: "pfGitEmail"; Layout.fillWidth: true; icon: window.iMail; placeholder: "Email on your commits" }
+                                        }
+
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Field { id: avatarPath; Layout.fillWidth: true; icon: window.iImage; placeholder: "…or paste an image path"; onAccepted: window.setAvatar(text) }
-                                            Btn { label: "Use"; enabled: avatarPath.text.trim() !== ""; busy: avatarSetCmd.running; onClicked: window.setAvatar(avatarPath.text) }
+                                            Item { Layout.fillWidth: true }
+                                            Btn { primary: true; label: "Save profile"; icon: window.iCheck; busy: profileSaveCmd.running; onClicked: window.saveProfile({ name: pfName.text, tagline: pfTagline.text, github: pfGithub.text, gitName: pfGitName.text, gitEmail: pfGitEmail.text }) }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Kept private"
+                                            icon: window.iLock
+                                            tint: window.blue
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Your profile lives in ~/.config/sakura on this computer only. It's outside your config folder, so it never ends up on GitHub.\nUsername: " + (window.profile.user || "…") + "   ·   Computer name: " + (window.profile.host || "…")
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
+                                            }
                                         }
                                     }
                                 }
                             }
-
-                            Flickable {
-                                id: pfRightFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: pfRight.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: pfRight
-                                    width: pfRightFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "About you"
-                                        icon: window.iUser
-                                        tint: window.mauve
-                                        Text { text: "Display name"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
-                                        Field { id: pfName; Layout.fillWidth: true; placeholder: "What should Sakura call you?" }
-                                        Text { text: "Tagline"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
-                                        Field { id: pfTagline; Layout.fillWidth: true; placeholder: "A short line about you (shows on Home)" }
-                                        Text { text: "GitHub username"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext1 }
-                                        Field { id: pfGithub; Layout.fillWidth: true; icon: window.iGit; placeholder: "your GitHub username" }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Git identity"
-                                        icon: window.iBranch
-                                        tint: window.teal
-                                        subtitle: "The name and email on your commits when you Save & push. GitHub's private noreply email works here."
-                                        Field { id: pfGitName; Layout.fillWidth: true; icon: window.iUser; placeholder: "Name on your commits" }
-                                        Field { id: pfGitEmail; Layout.fillWidth: true; icon: window.iMail; placeholder: "Email on your commits" }
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Item { Layout.fillWidth: true }
-                                        Btn { primary: true; label: "Save profile"; icon: window.iCheck; busy: profileSaveCmd.running; onClicked: window.saveProfile() }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Kept private"
-                                        icon: window.iLock
-                                        tint: window.blue
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Your profile lives in ~/.config/sakura on this computer only. It's outside your config folder, so it never ends up on GitHub.\nUsername: " + (window.profile.user || "…") + "   ·   Computer name: " + (window.profile.host || "…")
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // APPEARANCE  (tabs: Styles · Colors · Windows · See-through · Cursor · Motion)
                         // =====================================================
-                        ColumnLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(12)
-                            visible: window.tab === window.pLook
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: window.s(6)
-                                Repeater {
-                                    model: window.lookTabs
-                                    delegate: Rectangle {
-                                        id: ltab
-                                        required property var modelData
-                                        required property int index
-                                        readonly property bool sel: window.lookTab === index
-                                        Layout.preferredHeight: window.s(36)
-                                        Layout.preferredWidth: ltRow.implicitWidth + window.s(26)
-                                        radius: height / 2
-                                        color: sel ? window.pink : (ltMa.containsMouse ? window.alpha(window.pink, 0.16) : window.alpha(window.surface0, 0.5))
-                                        border.width: 1; border.color: sel ? window.pink : window.alpha(window.text, 0.06)
-                                        Behavior on color { ColorAnimation { duration: 140 } }
-                                        Row {
-                                            id: ltRow
-                                            anchors.centerIn: parent
-                                            spacing: window.s(7)
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: ltab.sel ? window.crust : window.subtext0 }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: ltab.sel ? window.crust : window.text }
-                                        }
-                                        MouseArea { id: ltMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.lookTab = ltab.index }
-                                    }
-                                }
-                                Item { Layout.fillWidth: true }
-                                Btn { label: "Reset all"; icon: window.iRestore; tint: window.red; confirm: true; confirmLabel: "Click again to reset"; onClicked: window.resetLook() }
-                            }
-                            Text {
-                                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                text: (window.lookTabs[window.lookTab] || {}).hint || ""
-                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                            }
-
-                            StackLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                currentIndex: window.lookTab
-
-                                // ---------------- STYLES ----------------
-                                LookPage {
-                                    id: stylesPage
-                                    oneColumn: true
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Sakura styles"
-                                        icon: window.iPalette
-                                        tint: window.pink
-                                        subtitle: "Ready-made looks. Click one to use it."
-                                        Flow {
-                                            id: builtinFlow
-                                            Layout.fillWidth: true
-                                            spacing: window.s(10)
-                                            readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
-                                            Repeater {
-                                                model: window.lookStyles.filter(x => x.builtin)
-                                                delegate: StyleTile {
-                                                    required property var modelData
-                                                    st: modelData
-                                                    tileW: (builtinFlow.width - builtinFlow.spacing * (builtinFlow.cols - 1)) / builtinFlow.cols
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Your styles"
-                                        icon: window.iPlus
-                                        tint: window.mauve
-                                        subtitle: "Set things up how you like on the other tabs, then save it here. Your saved styles show up below so you can switch back any time."
-                                        Flow {
-                                            id: mineFlow
-                                            Layout.fillWidth: true
-                                            spacing: window.s(10)
-                                            readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
-                                            readonly property real tw: (width - spacing * (cols - 1)) / cols
-                                            Repeater {
-                                                model: window.lookStyles.filter(x => !x.builtin)
-                                                delegate: StyleTile {
-                                                    required property var modelData
-                                                    st: modelData
-                                                    tileW: mineFlow.tw
-                                                }
-                                            }
-                                            Rectangle {   // "save" tile, always last
-                                                width: mineFlow.tw; height: window.s(150); radius: window.s(14)
-                                                color: svMa.containsMouse || window.savingStyle ? window.alpha(window.pink, 0.1) : "transparent"
-                                                border.width: 2; border.color: window.alpha(window.pink, svMa.containsMouse || window.savingStyle ? 0.6 : 0.25)
-                                                MouseArea {
-                                                    id: svMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    enabled: !window.savingStyle
-                                                    onClicked: { styleName.text = ""; window.savingStyle = true; styleName.input.forceActiveFocus(); }
-                                                }
-                                                ColumnLayout {
-                                                    anchors.centerIn: parent
-                                                    width: parent.width - window.s(20)
-                                                    spacing: window.s(8)
-                                                    Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(28); color: window.pink }
-                                                    Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: "Save my current look"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Field { id: styleName; visible: window.savingStyle; Layout.fillWidth: true; placeholder: "Name it"; onAccepted: window.saveStyle(text) }
-                                                    RowLayout {
-                                                        visible: window.savingStyle
-                                                        Layout.fillWidth: true
-                                                        spacing: window.s(6)
-                                                        Btn { Layout.fillWidth: true; primary: true; label: "Save"; onClicked: window.saveStyle(styleName.text) }
-                                                        Btn { label: "Cancel"; onClicked: window.savingStyle = false }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Btn { label: "Import a style"; icon: window.iUpload; onClicked: styleFile.open() }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "The share icon on a style saves it to Downloads as a small file anyone can import."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
-                                        }
-                                    }
-                                }
-
-                                // ---------------- COLORS ----------------
-                                LookPage {
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Main color"
-                                        icon: window.iPalette
-                                        tint: window.pink
-                                        subtitle: "The bar, popups, terminal and apps all get their colors from this."
-                                        SettingRow {
-                                            label: "Colors come from"
-                                            Segmented {
-                                                options: [{ key: "wallpaper", label: "Wallpaper" }, { key: "accent", label: "My color" }]
-                                                current: window.theme.mode
-                                                onPicked: key => window.setTheme("mode", key)
-                                            }
-                                        }
-                                        ColorPick {
-                                            label: "My color"
-                                            sub: window.theme.mode === "accent" ? "your whole desktop is built from it" : "pick one to stop following the wallpaper"
-                                            hex: window.theme.mode === "accent" ? (window.theme.accent || "") : ""
-                                            fallback: window.pink
-                                            swatches: window.accentSwatches
-                                            resetLabel: "Use wallpaper"
-                                            onChosen: h => h === "" ? window.setTheme("mode", "wallpaper") : window.setTheme("accent", h)
-                                        }
-                                        Text { text: "COLOR MOOD"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(7)
-                                            Repeater {
-                                                model: window.styles
-                                                delegate: Rectangle {
-                                                    id: sty
-                                                    required property var modelData
-                                                    readonly property bool on: window.theme.style === modelData.key
-                                                    height: window.s(32); width: styT.implicitWidth + window.s(24); radius: height / 2
-                                                    color: sty.on ? window.pink : (styMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.55))
-                                                    Text { id: styT; anchors.centerIn: parent; text: sty.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: sty.on ? window.crust : window.text }
-                                                    MouseArea { id: styMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("style", sty.modelData.key) }
-                                                }
-                                            }
-                                        }
-                                        Btn {
-                                            Layout.fillWidth: true
-                                            label: "Change wallpaper"
-                                            icon: window.iWall
-                                            tint: window.mauve
-                                            onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"])
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Top bar"
-                                        icon: window.iBar
-                                        tint: window.blue
-                                        ColorPick {
-                                            label: "Background"
-                                            sub: "the bar itself"
-                                            hex: window.bar.mainColor || ""
-                                            fallback: window.base
-                                            swatches: window.barMainSwatches
-                                            onChosen: h => window.setUi("bar.mainColor", h)
-                                        }
-                                        ColorPick {
-                                            label: "Highlight"
-                                            sub: "active workspace, clock, dock dots"
-                                            hex: window.bar.accentColor || ""
-                                            fallback: window.blue
-                                            swatches: window.barAccentSwatches
-                                            onChosen: h => window.setUi("bar.accentColor", h)
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Desktop widgets"
-                                        icon: window.iGrid
-                                        tint: window.teal
-                                        subtitle: "For every widget at once. You can still give one widget its own colors in edit mode (Super + Shift + W)."
-                                        ColorPick {
-                                            label: "Text"
-                                            sub: "words and numbers"
-                                            hex: window.widgetLook.textColor || ""
-                                            fallback: window.text
-                                            swatches: ["#ffffff", "#f4e8ee", "#cdd6f4", "#1e1e2e", "#000000", "#ff8fb1", "#89b4fa", "#a6e3a1"]
-                                            onChosen: h => window.setWidgetLook("textColor", h)
-                                        }
-                                        ColorPick {
-                                            label: "Highlight"
-                                            sub: "progress bars, today, icons"
-                                            hex: window.widgetLook.accentColor || ""
-                                            fallback: window.pink
-                                            swatches: window.barAccentSwatches
-                                            onChosen: h => window.setWidgetLook("accentColor", h)
-                                        }
-                                        SettingRow {
-                                            label: "Card background"
-                                            Segmented {
-                                                tint: window.teal
-                                                options: window.widgetBgOptions
-                                                current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
-                                                onPicked: key => window.setWidgetLook("bg", Number(key))
-                                            }
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Window border"
-                                        icon: window.iWindow
-                                        tint: window.mauve
-                                        ColorPick {
-                                            label: "Focused window"
-                                            sub: "the outline around the window you're using"
-                                            hex: window.look.border_color || ""
-                                            fallback: window.pink
-                                            swatches: window.barAccentSwatches
-                                            onChosen: h => window.setLook("border_color", h)
-                                        }
-                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
-                                    }
-                                }
-
-                                // ---------------- WINDOWS ----------------
-                                LookPage {
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        Layout.columnSpan: 2
-                                        title: "Window style"
-                                        icon: window.iWindow
-                                        tint: window.pink
-                                        subtitle: "How windows open and resize. Switches right away, open windows too."
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(10)
-                                            Repeater {
-                                                model: [
-                                                    { key: "tiling", t: "Tiling", d: "Windows fill the screen and share it side by side. Sakura sizes them for you." },
-                                                    { key: "free", t: "Free (like Windows)", d: "Windows float. Drag any edge to resize, they snap to edges. Super + double-click to maximize." }]
-                                                delegate: Rectangle {
-                                                    id: wsTile
-                                                    required property var modelData
-                                                    readonly property bool sel: window.windowStyle === modelData.key
-                                                    Layout.fillWidth: true
-                                                    Layout.preferredHeight: window.s(128)
-                                                    radius: window.s(14)
-                                                    color: sel ? window.alpha(window.pink, 0.14) : (wsMa.containsMouse ? window.alpha(window.surface0, 0.8) : window.alpha(window.surface0, 0.45))
-                                                    border.width: sel ? 2 : 1
-                                                    border.color: sel ? window.pink : window.alpha(window.text, 0.06)
-                                                    RowLayout {
-                                                        anchors.fill: parent; anchors.margins: window.s(12)
-                                                        spacing: window.s(12)
-                                                        Rectangle {   // little picture of the layout
-                                                            Layout.preferredWidth: window.s(96); Layout.preferredHeight: window.s(68)
-                                                            radius: window.s(8)
-                                                            color: window.alpha(window.crust, 0.7)
-                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(5); y: window.s(5); width: window.s(42); height: window.s(58); radius: window.s(4); color: window.alpha(window.pink, 0.55) }
-                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(5); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
-                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(36); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.blue, 0.5) }
-                                                            Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(8); y: window.s(10); width: window.s(52); height: window.s(36); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
-                                                            Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(34); y: window.s(24); width: window.s(54); height: window.s(38); radius: window.s(4); color: window.alpha(window.pink, 0.6); border.width: 1; border.color: window.pink }
-                                                        }
-                                                        ColumnLayout {
-                                                            Layout.fillWidth: true
-                                                            spacing: window.s(4)
-                                                            Text { text: (wsTile.sel ? "✓ " : "") + wsTile.modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: wsTile.modelData.d; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                        }
-                                                    }
-                                                    MouseArea { id: wsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!wsTile.sel) window.setWindowStyle(wsTile.modelData.key) }
-                                                }
-                                            }
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Both styles: Super + H minimizes (click the app in the dock to bring it back). Super + right-click a window for its menu."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Spacing & shape"
-                                        icon: window.iWindow
-                                        tint: window.blue
-                                        SettingRow { label: "Gap between windows"; Stepper { value: window.look.gaps_in || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("gaps_in", v) } }
-                                        SettingRow { label: "Gap to screen edge"; Stepper { value: window.look.gaps_out || 0; from: 0; to: 60; suffix: "px"; onMoved: v => window.setLook("gaps_out", v) } }
-                                        SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
-                                        SettingRow { label: "Corner rounding"; sub: "0 is square"; Stepper { value: window.look.rounding || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("rounding", v) } }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Focus"
-                                        icon: window.iSun
-                                        tint: window.peach
-                                        SettingRow { label: "Dim other windows"; sub: "Darken the windows you're not using"; Stepper { value: window.look.dim || 0; from: 0; to: 50; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("dim", v) } }
-                                        SettingRow { label: "Shadows"; sub: "A soft shadow under windows"; Toggle { checked: window.look.shadow === true; onToggled: on => window.setLook("shadow", on) } }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Size"
-                                        icon: window.iResize
-                                        tint: window.peach
-                                        SettingRow {
-                                            label: "Interface size"
-                                            sub: "Bar, popups and this window. Takes a second to resize."
-                                            Stepper {
-                                                value: Number(window.ui.uiScale || 1)
-                                                from: 0.6; to: 1.6; stepSize: 0.05
-                                                displayScale: 100; suffix: "%"
-                                                onMoved: v => window.setUi("uiScale", v)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // ---------------- SEE-THROUGH ----------------
-                                LookPage {
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Top bar"
-                                        icon: window.iBar
-                                        tint: window.blue
-                                        Rectangle {   // live preview over a fake wallpaper
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: window.s(54)
-                                            radius: window.s(12); clip: true
-                                            gradient: Gradient {
-                                                orientation: Gradient.Horizontal
-                                                GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.pink, 0.55)) }
-                                                GradientStop { position: 0.5; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.45)) }
-                                                GradientStop { position: 1; color: Qt.tint(window.crust, window.alpha(window.blue, 0.5)) }
-                                            }
-                                            Rectangle {
-                                                x: window.s(10); y: window.s(10); width: parent.width - window.s(20); height: window.s(24); radius: window.s(8)
-                                                color: window.alpha(window.bar.mainColor || window.base, window.bar.opacity === undefined ? 0.75 : window.bar.opacity)
-                                                Row {
-                                                    anchors.centerIn: parent; spacing: window.s(6)
-                                                    Repeater { model: 5; delegate: Rectangle { required property int index; width: index === 1 ? window.s(18) : window.s(7); height: window.s(7); radius: height / 2; color: index === 1 ? (window.bar.accentColor || window.blue) : window.alpha(window.text, 0.5) } }
-                                                }
-                                            }
-                                        }
-                                        SettingRow {
-                                            label: "Bar opacity"
-                                            sub: "Lower is more see-through"
-                                            Stepper { value: window.bar.opacity === undefined ? 0.75 : window.bar.opacity; from: 0.3; to: 1; stepSize: 0.05; displayScale: 100; suffix: "%"; onMoved: v => window.setUi("bar.opacity", v) }
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Desktop widgets"
-                                        icon: window.iGrid
-                                        tint: window.teal
-                                        SettingRow {
-                                            label: "Card background"
-                                            sub: "None shows only the text"
-                                            Segmented {
-                                                tint: window.teal
-                                                options: window.widgetBgOptions
-                                                current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
-                                                onPicked: key => window.setWidgetLook("bg", Number(key))
-                                            }
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Windows"
-                                        icon: window.iWindow
-                                        tint: window.mauve
-                                        SettingRow { label: "Window you're using"; sub: "Lower is more see-through"; Stepper { value: window.look.active_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("active_opacity", v) } }
-                                        SettingRow { label: "Other windows"; sub: "Windows you're not using, lower is more see-through"; Stepper { value: window.look.inactive_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("inactive_opacity", v) } }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Blur"
-                                        icon: window.iBlur
-                                        tint: window.mauve
-                                        subtitle: "Frosts whatever is behind see-through windows."
-                                        SettingRow { label: "Blur behind windows"; Toggle { checked: window.look.blur === true; onToggled: on => window.setLook("blur", on) } }
-                                        SettingRow { label: "Blur strength"; Stepper { enabled: window.look.blur === true; value: window.look.blur_size || 6; from: 1; to: 12; onMoved: v => window.setLook("blur_size", v) } }
-                                    }
-                                }
-
-                                // ---------------- CURSOR ----------------
-                                LookPage {
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        Layout.columnSpan: 2
-                                        title: "Cursor"
-                                        icon: window.iMouse
-                                        tint: window.pink
-                                        subtitle: "Sakura's own cursor in any colors, any cursor theme you have, or import one (.zip / .tar.gz)."
-RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(12)
-                                            Rectangle {
-                                                Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56); radius: window.s(14)
-                                                color: window.alpha(window.surface1, 0.6)
-                                                Image {
-                                                    anchors.centerIn: parent
-                                                    width: window.s(34); height: width
-                                                    visible: window.cursor.kind === "sakura" || cursorTabs.current === "sakura"
-                                                    source: window.cursorPreview(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
-                                                    sourceSize.width: 96; sourceSize.height: 96
-                                                }
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    visible: !(window.cursor.kind === "sakura" || cursorTabs.current === "sakura")
-                                                    text: window.iMouse; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(24); color: window.text
-                                                }
-                                            }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true; spacing: window.s(2)
-                                                Text { text: window.cursorBuilding ? "Making your cursor…" : (window.cursor.kind === "sakura" ? "Sakura cursor" : (window.cursor.name || "Default")); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.cursorBuilding ? window.pink : window.text }
-                                                Text { text: "Size " + (window.cursor.size || 24); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                            }
-                                            Stepper { value: window.cursor.size || 24; from: 16; to: 64; stepSize: 4; onMoved: v => window.setCursorSize(v) }
-                                        }
-                                        Segmented {
-                                            id: cursorTabs
-                                            property string current: window.cursor.kind === "sakura" ? "sakura" : "themes"
-                                            tint: window.pink
-                                            options: [{ key: "sakura", label: "Sakura cursor" }, { key: "themes", label: "Themes" }]
-                                            onPicked: key => current = key
-                                        }
-                                        ColumnLayout {
-                                            visible: cursorTabs.current === "sakura"
-                                            Layout.fillWidth: true
-                                            spacing: window.s(10)
-                                            ColorPick {
-                                                id: cursorFill
-                                                label: "Fill"
-                                                sub: "the inside of the arrow"
-                                                hex: window.cursor.kind === "sakura" ? (window.cursor.base || "") : ""
-                                                fallback: window.cursor.base || "#ff8fb1"
-                                                swatches: ["#ff8fb1", "#f5c2e7", "#cba6f7", "#89b4fa", "#00f5d4", "#a6e3a1", "#f9e2af", "#ffffff", "#1e1e2e", "#000000"]
-                                                onChosen: h => window.setCursorColors(h || "#ff8fb1", cursorLine.toHex(cursorLine.current))
-                                            }
-                                            ColorPick {
-                                                id: cursorLine
-                                                label: "Outline"
-                                                sub: "the edge, keep it opposite to the fill"
-                                                hex: window.cursor.kind === "sakura" ? (window.cursor.outline || "") : ""
-                                                fallback: window.cursor.outline || "#ffffff"
-                                                swatches: ["#ffffff", "#000000", "#1e1e2e", "#ff8fb1", "#89b4fa", "#00f5d4"]
-                                                onChosen: h => window.setCursorColors(cursorFill.toHex(cursorFill.current), h || "#ffffff")
-                                            }
-                                            Btn {
-                                                visible: window.cursor.kind !== "sakura"
-                                                Layout.fillWidth: true; primary: true
-                                                label: window.cursorBuilding ? "Making it" : "Use the Sakura cursor"
-                                                busy: window.cursorBuilding
-                                                onClicked: window.setCursorColors(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
-                                            }
-                                        }
-                                        ColumnLayout {
-                                            visible: cursorTabs.current === "themes"
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: window.cursorThemes
-                                                delegate: Rectangle {
-                                                    id: ctRow
-                                                    required property var modelData
-                                                    readonly property bool sel: window.cursor.kind !== "sakura" && window.cursor.name === modelData.name
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: window.s(38); radius: window.s(10)
-                                                    color: sel ? window.alpha(window.pink, 0.14) : (ctMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
-                                                    border.width: 1; border.color: sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
-                                                    MouseArea { id: ctMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCursorTheme(ctRow.modelData.name) }
-                                                    RowLayout {
-                                                        anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(12)
-                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: ctRow.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
-                                                        Text { visible: ctRow.modelData.mine; text: "imported"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
-                                                        Text {
-                                                            visible: ctRow.modelData.mine && !ctRow.sel
-                                                            text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
-                                                            color: crx.containsMouse ? window.red : window.overlay1
-                                                            MouseArea { id: crx; anchors.fill: parent; anchors.margins: -window.s(5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeCursor(ctRow.modelData.name) }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Btn { Layout.fillWidth: true; label: "Import a cursor theme"; icon: window.iUpload; onClicked: cursorFile.open() }
-                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Find cursor themes on sites like gnome-look.org (XCursor themes). Download the .zip or .tar.gz and import it here."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
-                                        }
-                                    }
-                                }
-
-                                // ---------------- MOTION ----------------
-                                LookPage {
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Animations"
-                                        icon: window.iMotion
-                                        tint: window.teal
-                                        SettingRow { label: "Animations"; sub: "Turn off for a snappier feel on slow computers"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
-                                        SettingRow {
-                                            label: "Speed"
-                                            Segmented {
-                                                enabled: window.look.animations !== false
-                                                tint: window.teal
-                                                options: [{ key: "fast", label: "Fast" }, { key: "normal", label: "Normal" }, { key: "relaxed", label: "Relaxed" }]
-                                                current: window.look.anim_speed || "normal"
-                                                onPicked: key => window.setLook("anim_speed", key)
-                                            }
-                                        }
-                                    }
-                                    Card {
-                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                        title: "Sakura intro"
-                                        icon: window.iRocket
-                                        tint: window.pink
-                                        SettingRow { label: "Play the intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
-                                    }
-                                }
-                            }
-                        }
-                        // =====================================================
-                        // BAR & DOCK
-                        // =====================================================
-                        ColumnLayout {
-                            anchors.fill: parent
-                            spacing: window.s(14)
-                            visible: window.tab === window.pBar
-
-                            // live preview: a tiny screen with your bar and dock
-                            Rectangle {
-                                id: barPv
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: window.s(170)
-                                radius: window.s(16)
-                                clip: true
-                                border.width: 1; border.color: window.alpha(window.text, 0.06)
-                                gradient: Gradient {
-                                    GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.28)) }
-                                    GradientStop { position: 1; color: window.crust }
-                                }
-
-                                readonly property color pvMain: mainPick.draft !== "" ? mainPick.draft : (window.bar.mainColor ? window.bar.mainColor : window.base)
-                                readonly property color pvAccent: accentPick.draft !== "" ? accentPick.draft : (window.bar.accentColor ? window.bar.accentColor : window.blue)
-                                readonly property bool pvCustom: mainPick.draft !== "" || !!window.bar.mainColor
-                                readonly property color pvInk: !pvCustom ? window.text
-                                    : ((0.2126 * pvMain.r + 0.7152 * pvMain.g + 0.0722 * pvMain.b) > 0.55 ? "#1a1a1a" : "#f2f2f2")
-                                readonly property real pvAlpha: window.bar.opacity === undefined ? 0.75 : window.bar.opacity
-                                readonly property bool pvBottom: window.bar.position === "bottom"
-                                readonly property bool dockOn: window.dockCfg.enabled !== false
-                                readonly property string dockSide: window.dockCfg.position || "bottom"
-
-                                component Pill: Rectangle {
-                                    property alias text: pt.text
-                                    property color fg: barPv.pvInk
-                                    height: window.s(26); width: pt.implicitWidth + window.s(18); radius: window.s(8)
-                                    color: window.alpha(barPv.pvMain, barPv.pvAlpha)
-                                    border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
-                                    Text { id: pt; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: parent.fg }
-                                }
-
-                                // the bar
-                                Item {
-                                    id: pvBar
-                                    x: window.s(12); width: parent.width - window.s(24); height: window.s(26)
-                                    y: barPv.pvBottom ? parent.height - height - window.s(10) : window.s(10)
-                                    Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                                    Row {
-                                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                        spacing: window.s(5)
-                                        Rectangle {
-                                            height: window.s(26); width: wsRow.implicitWidth + window.s(12); radius: window.s(8)
-                                            color: window.alpha(barPv.pvMain, barPv.pvAlpha)
-                                            border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
-                                            Row {
-                                                id: wsRow
-                                                anchors.centerIn: parent
-                                                spacing: window.s(3)
-                                                Repeater {
-                                                    model: Math.min(window.ui.workspaceCount || 8, 10)
-                                                    delegate: Rectangle {
-                                                        required property int index
-                                                        width: window.s(16); height: window.s(16); radius: window.s(5)
-                                                        color: index === 0 ? barPv.pvAccent : window.alpha(barPv.pvInk, 0.1)
-                                                        Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(8); font.weight: Font.Black; color: index === 0 ? barPv.pvMain : barPv.pvInk }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Pill { visible: window.bar.showMedia !== false; text: "♪ now playing"; fg: window.alpha(barPv.pvInk, 0.75) }
-                                    }
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: window.s(5)
-                                        Pill {
-                                            fg: barPv.pvAccent
-                                            text: Qt.formatDateTime(previewClock.now, window.bar.clock24h ? (window.bar.clockSeconds === false ? "HH:mm" : "HH:mm:ss") : (window.bar.clockSeconds === false ? "h:mm AP" : "h:mm:ss AP"))
-                                                  + ((window.bar.showCrypto !== false && (window.bar.coins === undefined ? 3 : window.bar.coins) > 0)
-                                                     ? "  │  " + window.watchlist.slice(0, window.bar.coins === undefined ? 3 : window.bar.coins).map(c => window.coinSym(c)).join("  ")
-                                                     : "")
-                                        }
-                                        Pill { visible: window.bar.showVpn !== false; text: "VPN"; fg: window.green }
-                                    }
-                                    Row {
-                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                        spacing: window.s(5)
-                                        Pill { text: "wifi  vol  bat"; fg: window.alpha(barPv.pvInk, 0.7) }
-                                    }
-                                    Timer { id: previewClock; property var now: new Date(); interval: 1000; running: window.tab === window.pBar; repeat: true; onTriggered: now = new Date() }
-                                }
-
-                                // the dock
-                                Rectangle {
-                                    id: pvDock
-                                    visible: barPv.dockOn
-                                    readonly property bool vert: barPv.dockSide !== "bottom"
-                                    readonly property bool shareEdge: barPv.dockSide === "bottom" && barPv.pvBottom
-                                    width: vert ? window.s(23) : pvDockRow.implicitWidth + window.s(10)
-                                    height: vert ? pvDockRow.implicitHeight + window.s(10) : window.s(23)
-                                    radius: window.s(8)
-                                    color: window.alpha(barPv.pvMain, barPv.pvAlpha)
-                                    border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
-                                    opacity: window.dockCfg.mode === "always" ? 1 : 0.6
-                                    x: barPv.dockSide === "left" ? window.s(10) : (barPv.dockSide === "right" ? parent.width - width - window.s(10) : (parent.width - width) / 2)
-                                    y: vert ? ((barPv.pvBottom ? window.s(8) : window.s(44)) + (barPv.pvBottom ? parent.height - window.s(44) : parent.height - window.s(8)) - height) / 2
-                                            : parent.height - height - window.s(10) - (shareEdge ? window.s(2) : 0)
-                                    Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                                    Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                                    Grid {
-                                        id: pvDockRow
-                                        anchors.centerIn: parent
-                                        spacing: window.s(4)
-                                        rows: pvDock.vert ? 6 : 1
-                                        columns: pvDock.vert ? 1 : 6
-                                        Repeater {
-                                            model: [window.pink, window.blue, window.green, window.peach, window.mauve, window.alpha(barPv.pvInk, 0.25)]
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                required property int index
-                                                width: window.s(13); height: window.s(13); radius: window.s(4)
-                                                color: modelData
-                                                Rectangle {
-                                                    visible: window.dockCfg.indicators !== false && index < 2
-                                                    width: index === 0 ? window.s(8) : window.s(3); height: window.s(2); radius: 1
-                                                    color: index === 0 ? barPv.pvAccent : barPv.pvInk
-                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                    anchors.top: parent.bottom; anchors.topMargin: window.s(1)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                Text {
-                                    visible: barPv.dockOn && window.dockCfg.mode !== "always"
-                                    anchors.horizontalCenter: pvDock.horizontalCenter
-                                    y: pvDock.vert ? pvDock.y + pvDock.height + window.s(4) : pvDock.y - height - window.s(4)
-                                    text: "shows on hover"
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Bold
-                                    color: window.alpha(window.text, 0.5)
-                                }
-                            }
-
-                            Flickable {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: barCols.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            active: window.tab === window.pLook
+                            visible: active
+                            sourceComponent: Component {
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: window.s(12)
+                                visible: window.tab === window.pLook
 
                                 RowLayout {
-                                    id: barCols
-                                    width: parent.width - window.s(10)
-                                    spacing: window.s(16)
+                                    Layout.fillWidth: true
+                                    spacing: window.s(6)
+                                    Repeater {
+                                        model: window.lookTabs
+                                        delegate: Rectangle {
+                                            id: ltab
+                                            required property var modelData
+                                            required property int index
+                                            readonly property bool sel: window.lookTab === index
+                                            Layout.preferredHeight: window.s(36)
+                                            Layout.preferredWidth: ltRow.implicitWidth + window.s(26)
+                                            radius: height / 2
+                                            color: sel ? window.pink : (ltMa.containsMouse ? window.alpha(window.pink, 0.16) : window.alpha(window.surface0, 0.5))
+                                            border.width: 1; border.color: sel ? window.pink : window.alpha(window.text, 0.06)
+                                            Behavior on color { ColorAnimation { duration: 140 } }
+                                            Row {
+                                                id: ltRow
+                                                anchors.centerIn: parent
+                                                spacing: window.s(7)
+                                                Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.icon; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: ltab.sel ? window.crust : window.subtext0 }
+                                                Text { anchors.verticalCenter: parent.verticalCenter; text: ltab.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: ltab.sel ? window.crust : window.text }
+                                            }
+                                            MouseArea { id: ltMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.lookTab = ltab.index }
+                                        }
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Btn { label: "Reset all"; icon: window.iRestore; tint: window.red; confirm: true; confirmLabel: "Click again to reset"; onClicked: window.resetLook() }
+                                }
+                                Text {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: (window.lookTabs[window.lookTab] || {}).hint || ""
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                }
 
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignTop
-                                        spacing: window.s(14)
+                                StackLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    currentIndex: window.lookTab
+
+                                    // ---------------- STYLES ----------------
+                                    LookPage {
+                                        id: stylesPage
+                                        oneColumn: true
                                         Card {
                                             Layout.fillWidth: true
-                                            title: "Colors"
+                                            title: "Sakura styles"
                                             icon: window.iPalette
-                                            subtitle: "For the bar and the dock. Text color is picked for you so it stays readable."
+                                            tint: window.pink
+                                            subtitle: "Ready-made looks. Click one to use it."
+                                            Flow {
+                                                id: builtinFlow
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
+                                                Repeater {
+                                                    model: window.lookStyles.filter(x => x.builtin)
+                                                    delegate: StyleTile {
+                                                        required property var modelData
+                                                        st: modelData
+                                                        tileW: (builtinFlow.width - builtinFlow.spacing * (builtinFlow.cols - 1)) / builtinFlow.cols
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Your styles"
+                                            icon: window.iPlus
+                                            tint: window.mauve
+                                            subtitle: "Set things up how you like on the other tabs, then save it here. Your saved styles show up below so you can switch back any time."
+                                            Flow {
+                                                id: mineFlow
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                readonly property int cols: Math.max(2, Math.floor((width + spacing) / (window.s(210) + spacing)))
+                                                readonly property real tw: (width - spacing * (cols - 1)) / cols
+                                                Repeater {
+                                                    model: window.lookStyles.filter(x => !x.builtin)
+                                                    delegate: StyleTile {
+                                                        required property var modelData
+                                                        st: modelData
+                                                        tileW: mineFlow.tw
+                                                    }
+                                                }
+                                                Rectangle {   // "save" tile, always last
+                                                    width: mineFlow.tw; height: window.s(150); radius: window.s(14)
+                                                    color: svMa.containsMouse || window.savingStyle ? window.alpha(window.pink, 0.1) : "transparent"
+                                                    border.width: 2; border.color: window.alpha(window.pink, svMa.containsMouse || window.savingStyle ? 0.6 : 0.25)
+                                                    MouseArea {
+                                                        id: svMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                        enabled: !window.savingStyle
+                                                        onClicked: { styleName.text = ""; window.savingStyle = true; styleName.input.forceActiveFocus(); }
+                                                    }
+                                                    ColumnLayout {
+                                                        anchors.centerIn: parent
+                                                        width: parent.width - window.s(20)
+                                                        spacing: window.s(8)
+                                                        Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(28); color: window.pink }
+                                                        Text { Layout.alignment: Qt.AlignHCenter; visible: !window.savingStyle; text: "Save my current look"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Field { id: styleName; visible: window.savingStyle; Layout.fillWidth: true; placeholder: "Name it"; onAccepted: window.saveStyle(text) }
+                                                        RowLayout {
+                                                            visible: window.savingStyle
+                                                            Layout.fillWidth: true
+                                                            spacing: window.s(6)
+                                                            Btn { Layout.fillWidth: true; primary: true; label: "Save"; onClicked: window.saveStyle(styleName.text) }
+                                                            Btn { label: "Cancel"; onClicked: window.savingStyle = false }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Btn { label: "Import a style"; icon: window.iUpload; onClicked: styleFile.open() }
+                                                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "The share icon on a style saves it to Downloads as a small file anyone can import."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                            }
+                                        }
+                                    }
+
+                                    // ---------------- COLORS ----------------
+                                    LookPage {
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Main color"
+                                            icon: window.iPalette
+                                            tint: window.pink
+                                            subtitle: "The bar, popups, terminal and apps all get their colors from this."
+                                            SettingRow {
+                                                label: "Colors come from"
+                                                Segmented {
+                                                    options: [{ key: "wallpaper", label: "Wallpaper" }, { key: "accent", label: "My color" }]
+                                                    current: window.theme.mode
+                                                    onPicked: key => window.setTheme("mode", key)
+                                                }
+                                            }
                                             ColorPick {
-                                                id: mainPick
-                                                objectName: "mainPick"
-                                                label: "Main color"
-                                                sub: "the background"
+                                                label: "My color"
+                                                sub: window.theme.mode === "accent" ? "your whole desktop is built from it" : "pick one to stop following the wallpaper"
+                                                hex: window.theme.mode === "accent" ? (window.theme.accent || "") : ""
+                                                fallback: window.pink
+                                                swatches: window.accentSwatches
+                                                resetLabel: "Use wallpaper"
+                                                onChosen: h => h === "" ? window.setTheme("mode", "wallpaper") : window.setTheme("accent", h)
+                                            }
+                                            Text { text: "COLOR MOOD"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(7)
+                                                Repeater {
+                                                    model: window.styles
+                                                    delegate: Rectangle {
+                                                        id: sty
+                                                        required property var modelData
+                                                        readonly property bool on: window.theme.style === modelData.key
+                                                        height: window.s(32); width: styT.implicitWidth + window.s(24); radius: height / 2
+                                                        color: sty.on ? window.pink : (styMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Text { id: styT; anchors.centerIn: parent; text: sty.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: sty.on ? window.crust : window.text }
+                                                        MouseArea { id: styMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("style", sty.modelData.key) }
+                                                    }
+                                                }
+                                            }
+                                            Btn {
+                                                Layout.fillWidth: true
+                                                label: "Change wallpaper"
+                                                icon: window.iWall
+                                                tint: window.mauve
+                                                onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"])
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Top bar"
+                                            icon: window.iBar
+                                            tint: window.blue
+                                            ColorPick {
+                                                label: "Background"
+                                                sub: "the bar itself"
                                                 hex: window.bar.mainColor || ""
                                                 fallback: window.base
                                                 swatches: window.barMainSwatches
                                                 onChosen: h => window.setUi("bar.mainColor", h)
                                             }
-                                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
                                             ColorPick {
-                                                id: accentPick
-                                                label: "Accent color"
-                                                sub: "active workspace, clock, dock highlights"
+                                                label: "Highlight"
+                                                sub: "active workspace, clock, dock dots"
                                                 hex: window.bar.accentColor || ""
                                                 fallback: window.blue
                                                 swatches: window.barAccentSwatches
                                                 onChosen: h => window.setUi("bar.accentColor", h)
                                             }
-                                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Desktop widgets"
+                                            icon: window.iGrid
+                                            tint: window.teal
+                                            subtitle: "For every widget at once. You can still give one widget its own colors in edit mode (Super + Shift + W)."
+                                            ColorPick {
+                                                label: "Text"
+                                                sub: "words and numbers"
+                                                hex: window.widgetLook.textColor || ""
+                                                fallback: window.text
+                                                swatches: ["#ffffff", "#f4e8ee", "#cdd6f4", "#1e1e2e", "#000000", "#ff8fb1", "#89b4fa", "#a6e3a1"]
+                                                onChosen: h => window.setWidgetLook("textColor", h)
+                                            }
+                                            ColorPick {
+                                                label: "Highlight"
+                                                sub: "progress bars, today, icons"
+                                                hex: window.widgetLook.accentColor || ""
+                                                fallback: window.pink
+                                                swatches: window.barAccentSwatches
+                                                onChosen: h => window.setWidgetLook("accentColor", h)
+                                            }
                                             SettingRow {
-                                                label: "Opacity"
-                                                sub: "100% is fully solid"
+                                                label: "Card background"
+                                                Segmented {
+                                                    tint: window.teal
+                                                    options: window.widgetBgOptions
+                                                    current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
+                                                    onPicked: key => window.setWidgetLook("bg", Number(key))
+                                                }
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Window border"
+                                            icon: window.iWindow
+                                            tint: window.mauve
+                                            ColorPick {
+                                                label: "Focused window"
+                                                sub: "the outline around the window you're using"
+                                                hex: window.look.border_color || ""
+                                                fallback: window.pink
+                                                swatches: window.barAccentSwatches
+                                                onChosen: h => window.setLook("border_color", h)
+                                            }
+                                            SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
+                                        }
+                                    }
+
+                                    // ---------------- WINDOWS ----------------
+                                    LookPage {
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            Layout.columnSpan: 2
+                                            title: "Window style"
+                                            icon: window.iWindow
+                                            tint: window.pink
+                                            subtitle: "How windows open and resize. Switches right away, open windows too."
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                Repeater {
+                                                    model: [
+                                                        { key: "tiling", t: "Tiling", d: "Windows fill the screen and share it side by side. Sakura sizes them for you." },
+                                                        { key: "free", t: "Free (like Windows)", d: "Windows float. Drag any edge to resize, they snap to edges. Super + double-click to maximize." }]
+                                                    delegate: Rectangle {
+                                                        id: wsTile
+                                                        required property var modelData
+                                                        readonly property bool sel: window.windowStyle === modelData.key
+                                                        Layout.fillWidth: true
+                                                        Layout.preferredHeight: window.s(128)
+                                                        radius: window.s(14)
+                                                        color: sel ? window.alpha(window.pink, 0.14) : (wsMa.containsMouse ? window.alpha(window.surface0, 0.8) : window.alpha(window.surface0, 0.45))
+                                                        border.width: sel ? 2 : 1
+                                                        border.color: sel ? window.pink : window.alpha(window.text, 0.06)
+                                                        RowLayout {
+                                                            anchors.fill: parent; anchors.margins: window.s(12)
+                                                            spacing: window.s(12)
+                                                            Rectangle {   // little picture of the layout
+                                                                Layout.preferredWidth: window.s(96); Layout.preferredHeight: window.s(68)
+                                                                radius: window.s(8)
+                                                                color: window.alpha(window.crust, 0.7)
+                                                                Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(5); y: window.s(5); width: window.s(42); height: window.s(58); radius: window.s(4); color: window.alpha(window.pink, 0.55) }
+                                                                Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(5); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
+                                                                Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(36); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.blue, 0.5) }
+                                                                Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(8); y: window.s(10); width: window.s(52); height: window.s(36); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
+                                                                Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(34); y: window.s(24); width: window.s(54); height: window.s(38); radius: window.s(4); color: window.alpha(window.pink, 0.6); border.width: 1; border.color: window.pink }
+                                                            }
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: window.s(4)
+                                                                Text { text: (wsTile.sel ? "✓ " : "") + wsTile.modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: wsTile.modelData.d; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                            }
+                                                        }
+                                                        MouseArea { id: wsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!wsTile.sel) window.setWindowStyle(wsTile.modelData.key) }
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Both styles: Super + H minimizes (click the app in the dock to bring it back). Super + right-click a window for its menu."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Spacing & shape"
+                                            icon: window.iWindow
+                                            tint: window.blue
+                                            SettingRow { label: "Gap between windows"; Stepper { value: window.look.gaps_in || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("gaps_in", v) } }
+                                            SettingRow { label: "Gap to screen edge"; Stepper { value: window.look.gaps_out || 0; from: 0; to: 60; suffix: "px"; onMoved: v => window.setLook("gaps_out", v) } }
+                                            SettingRow { label: "Border width"; Stepper { value: window.look.border_size || 0; from: 0; to: 8; suffix: "px"; onMoved: v => window.setLook("border_size", v) } }
+                                            SettingRow { label: "Corner rounding"; sub: "0 is square"; Stepper { value: window.look.rounding || 0; from: 0; to: 30; suffix: "px"; onMoved: v => window.setLook("rounding", v) } }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Focus"
+                                            icon: window.iSun
+                                            tint: window.peach
+                                            SettingRow { label: "Dim other windows"; sub: "Darken the windows you're not using"; Stepper { value: window.look.dim || 0; from: 0; to: 50; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("dim", v) } }
+                                            SettingRow { label: "Shadows"; sub: "A soft shadow under windows"; Toggle { checked: window.look.shadow === true; onToggled: on => window.setLook("shadow", on) } }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Size"
+                                            icon: window.iResize
+                                            tint: window.peach
+                                            SettingRow {
+                                                label: "Interface size"
+                                                sub: "Bar, popups and this window. Takes a second to resize."
+                                                Stepper {
+                                                    value: Number(window.ui.uiScale || 1)
+                                                    from: 0.6; to: 1.6; stepSize: 0.05
+                                                    displayScale: 100; suffix: "%"
+                                                    onMoved: v => window.setUi("uiScale", v)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // ---------------- SEE-THROUGH ----------------
+                                    LookPage {
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Top bar"
+                                            icon: window.iBar
+                                            tint: window.blue
+                                            Rectangle {   // live preview over a fake wallpaper
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: window.s(54)
+                                                radius: window.s(12); clip: true
+                                                gradient: Gradient {
+                                                    orientation: Gradient.Horizontal
+                                                    GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.pink, 0.55)) }
+                                                    GradientStop { position: 0.5; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.45)) }
+                                                    GradientStop { position: 1; color: Qt.tint(window.crust, window.alpha(window.blue, 0.5)) }
+                                                }
+                                                Rectangle {
+                                                    x: window.s(10); y: window.s(10); width: parent.width - window.s(20); height: window.s(24); radius: window.s(8)
+                                                    color: window.alpha(window.bar.mainColor || window.base, window.bar.opacity === undefined ? 0.75 : window.bar.opacity)
+                                                    Row {
+                                                        anchors.centerIn: parent; spacing: window.s(6)
+                                                        Repeater { model: 5; delegate: Rectangle { required property int index; width: index === 1 ? window.s(18) : window.s(7); height: window.s(7); radius: height / 2; color: index === 1 ? (window.bar.accentColor || window.blue) : window.alpha(window.text, 0.5) } }
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: "Bar opacity"
+                                                sub: "Lower is more see-through"
                                                 Stepper { value: window.bar.opacity === undefined ? 0.75 : window.bar.opacity; from: 0.3; to: 1; stepSize: 0.05; displayScale: 100; suffix: "%"; onMoved: v => window.setUi("bar.opacity", v) }
                                             }
                                         }
                                         Card {
-                                            Layout.fillWidth: true
-                                            title: "Show in the bar"
-                                            icon: window.iBar
-                                            SettingRow { label: "Music player"; sub: "Only shows while something is playing"; Toggle { checked: window.bar.showMedia !== false; onToggled: on => window.setUi("bar.showMedia", on) } }
-                                            SettingRow { label: "Crypto ticker"; sub: "Next to the clock"; Toggle { checked: window.bar.showCrypto !== false; onToggled: on => window.setUi("bar.showCrypto", on) } }
-                                            SettingRow { label: "VPN button"; Toggle { checked: window.bar.showVpn !== false; onToggled: on => window.setUi("bar.showVpn", on) } }
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Desktop widgets"
+                                            icon: window.iGrid
+                                            tint: window.teal
+                                            SettingRow {
+                                                label: "Card background"
+                                                sub: "None shows only the text"
+                                                Segmented {
+                                                    tint: window.teal
+                                                    options: window.widgetBgOptions
+                                                    current: String(window.widgetLook.bg === undefined ? 55 : window.widgetLook.bg)
+                                                    onPicked: key => window.setWidgetLook("bg", Number(key))
+                                                }
+                                            }
                                         }
                                         Card {
-                                            Layout.fillWidth: true
-                                            title: "Clock"
-                                            icon: window.iClock
-                                            tint: window.blue
-                                            SettingRow { label: "24-hour time"; sub: "14:30 instead of 2:30 PM"; Toggle { checked: window.bar.clock24h === true; onToggled: on => window.setUi("bar.clock24h", on) } }
-                                            SettingRow { label: "Show seconds"; Toggle { checked: window.bar.clockSeconds !== false; onToggled: on => window.setUi("bar.clockSeconds", on) } }
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Windows"
+                                            icon: window.iWindow
+                                            tint: window.mauve
+                                            SettingRow { label: "Window you're using"; sub: "Lower is more see-through"; Stepper { value: window.look.active_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("active_opacity", v) } }
+                                            SettingRow { label: "Other windows"; sub: "Windows you're not using, lower is more see-through"; Stepper { value: window.look.inactive_opacity || 100; from: 50; to: 100; stepSize: 5; suffix: "%"; onMoved: v => window.setLook("inactive_opacity", v) } }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Blur"
+                                            icon: window.iBlur
+                                            tint: window.mauve
+                                            subtitle: "Frosts whatever is behind see-through windows."
+                                            SettingRow { label: "Blur behind windows"; Toggle { checked: window.look.blur === true; onToggled: on => window.setLook("blur", on) } }
+                                            SettingRow { label: "Blur strength"; Stepper { enabled: window.look.blur === true; value: window.look.blur_size || 6; from: 1; to: 12; onMoved: v => window.setLook("blur_size", v) } }
                                         }
                                     }
 
-                                    ColumnLayout {
-                                        Layout.preferredWidth: window.s(420)
-                                        Layout.maximumWidth: window.s(420)
-                                        Layout.fillWidth: false
-                                        Layout.alignment: Qt.AlignTop
-                                        spacing: window.s(14)
+                                    // ---------------- CURSOR ----------------
+                                    LookPage {
                                         Card {
-                                            Layout.fillWidth: true
-                                            title: "Position"
-                                            icon: window.iResize
-                                            tint: window.blue
-                                            SettingRow {
-                                                label: "Bar sits at the"
-                                                Segmented {
-                                                    options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
-                                                    current: window.bar.position || "top"
-                                                    tint: window.blue
-                                                    onPicked: k => window.setUi("bar.position", k)
-                                                }
-                                            }
-                                        }
-                                        Card {
-                                            Layout.fillWidth: true
-                                            title: "Dock"
-                                            icon: window.iApps
-                                            tint: window.mauve
-                                            subtitle: "Your most-used apps plus anything open. Click to open an app or jump to it, right-click for more. The grid button opens Search."
-                                            SettingRow { label: "Show the dock"; Toggle { checked: window.dockCfg.enabled !== false; onToggled: on => window.setUi("dock.enabled", on) } }
-                                            SettingRow {
-                                                label: "Show it"
-                                                sub: window.dockCfg.mode === "always" ? "Stays up, floating over your windows" : "Slides in when the mouse touches the edge"
-                                                Segmented {
-                                                    enabled: window.dockCfg.enabled !== false
-                                                    options: [{ key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
-                                                    current: window.dockCfg.mode || "hover"
-                                                    tint: window.mauve
-                                                    onPicked: k => window.setUi("dock.mode", k)
-                                                }
-                                            }
-                                            SettingRow {
-                                                label: "Side"
-                                                Segmented {
-                                                    enabled: window.dockCfg.enabled !== false
-                                                    options: [{ key: "left", label: "Left" }, { key: "bottom", label: "Bottom" }, { key: "right", label: "Right" }]
-                                                    current: window.dockCfg.position || "bottom"
-                                                    tint: window.mauve
-                                                    onPicked: k => window.setUi("dock.position", k)
-                                                }
-                                            }
-                                            SettingRow { label: "Mark open apps"; sub: "A dot per window, a bar for the one in front"; Toggle { enabled: window.dockCfg.enabled !== false; checked: window.dockCfg.indicators !== false; onToggled: on => window.setUi("dock.indicators", on) } }
-                                            SettingRow { label: "Apps shown"; sub: "Most used first"; Stepper { enabled: window.dockCfg.enabled !== false; value: window.dockCfg.count || 6; from: 3; to: 12; onMoved: v => window.setUi("dock.count", v) } }
-                                            Text {
-                                                visible: window.dockCfg.enabled !== false && window.dockCfg.mode !== "always" && (window.dockCfg.position || "bottom") === "bottom" && window.bar.position === "bottom"
-                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                text: "With the bar at the bottom too, the dock covers the middle of the bar while it's showing."
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
-                                            }
-                                            Btn {
-                                                Layout.fillWidth: true
-                                                label: "Forget most-used apps"
-                                                confirm: true; confirmLabel: "Click again to forget"
-                                                onClicked: window.enqueue(["sakura", "dock", "forget", "all"], (code) => { if (code === 0) window.toast("The dock will learn your apps again"); })
-                                            }
-                                        }
-                                        Card {
-                                            Layout.fillWidth: true
-                                            title: "Desktop widgets"
-                                            icon: window.iGrid
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            Layout.columnSpan: 2
+                                            title: "Cursor"
+                                            icon: window.iMouse
                                             tint: window.pink
-                                            subtitle: "Clock, now playing, lyrics, weather, calendar, system stats and notes on your wallpaper. Press Super + Shift + W anywhere to move, resize, add or remove them."
-                                            SettingRow {
-                                                label: "Show widgets"
-                                                Toggle { checked: window.ui.widgetsOn !== false; onToggled: on => { let u = Object.assign({}, window.ui); u.widgetsOn = on; window.ui = u; window.enqueue(["sakura", "widgets", "show", on ? "on" : "off"], null); } }
-                                            }
-                                            Btn {
-                                                Layout.fillWidth: true; primary: true
-                                                label: "Edit widgets on screen"
-                                                icon: window.iGrid
-                                                onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh close; sleep 0.3; sakura widgets edit on"])
-                                            }
-                                            Btn {
+                                            subtitle: "Sakura's own cursor in any colors, any cursor theme you have, or import one (.zip / .tar.gz)."
+    RowLayout {
                                                 Layout.fillWidth: true
-                                                label: "Reset to the default widgets"
-                                                confirm: true; confirmLabel: "Click again to reset"
-                                                onClicked: window.enqueue(["sakura", "widgets", "reset"], (c) => { if (c === 0) window.toast("Widgets reset"); })
+                                                spacing: window.s(12)
+                                                Rectangle {
+                                                    Layout.preferredWidth: window.s(56); Layout.preferredHeight: window.s(56); radius: window.s(14)
+                                                    color: window.alpha(window.surface1, 0.6)
+                                                    Image {
+                                                        anchors.centerIn: parent
+                                                        width: window.s(34); height: width
+                                                        visible: window.cursor.kind === "sakura" || cursorTabs.current === "sakura"
+                                                        source: window.cursorPreview(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
+                                                        sourceSize.width: 96; sourceSize.height: 96
+                                                    }
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        visible: !(window.cursor.kind === "sakura" || cursorTabs.current === "sakura")
+                                                        text: window.iMouse; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(24); color: window.text
+                                                    }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: window.s(2)
+                                                    Text { text: window.cursorBuilding ? "Making your cursor…" : (window.cursor.kind === "sakura" ? "Sakura cursor" : (window.cursor.name || "Default")); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.cursorBuilding ? window.pink : window.text }
+                                                    Text { text: "Size " + (window.cursor.size || 24); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                }
+                                                Stepper { value: window.cursor.size || 24; from: 16; to: 64; stepSize: 4; onMoved: v => window.setCursorSize(v) }
+                                            }
+                                            Segmented {
+                                                id: cursorTabs
+                                                property string current: window.cursor.kind === "sakura" ? "sakura" : "themes"
+                                                tint: window.pink
+                                                options: [{ key: "sakura", label: "Sakura cursor" }, { key: "themes", label: "Themes" }]
+                                                onPicked: key => current = key
+                                            }
+                                            ColumnLayout {
+                                                visible: cursorTabs.current === "sakura"
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                ColorPick {
+                                                    id: cursorFill
+                                                    label: "Fill"
+                                                    sub: "the inside of the arrow"
+                                                    hex: window.cursor.kind === "sakura" ? (window.cursor.base || "") : ""
+                                                    fallback: window.cursor.base || "#ff8fb1"
+                                                    swatches: ["#ff8fb1", "#f5c2e7", "#cba6f7", "#89b4fa", "#00f5d4", "#a6e3a1", "#f9e2af", "#ffffff", "#1e1e2e", "#000000"]
+                                                    onChosen: h => window.setCursorColors(h || "#ff8fb1", cursorLine.toHex(cursorLine.current))
+                                                }
+                                                ColorPick {
+                                                    id: cursorLine
+                                                    label: "Outline"
+                                                    sub: "the edge, keep it opposite to the fill"
+                                                    hex: window.cursor.kind === "sakura" ? (window.cursor.outline || "") : ""
+                                                    fallback: window.cursor.outline || "#ffffff"
+                                                    swatches: ["#ffffff", "#000000", "#1e1e2e", "#ff8fb1", "#89b4fa", "#00f5d4"]
+                                                    onChosen: h => window.setCursorColors(cursorFill.toHex(cursorFill.current), h || "#ffffff")
+                                                }
+                                                Btn {
+                                                    visible: window.cursor.kind !== "sakura"
+                                                    Layout.fillWidth: true; primary: true
+                                                    label: window.cursorBuilding ? "Making it" : "Use the Sakura cursor"
+                                                    busy: window.cursorBuilding
+                                                    onClicked: window.setCursorColors(cursorFill.toHex(cursorFill.current), cursorLine.toHex(cursorLine.current))
+                                                }
+                                            }
+                                            ColumnLayout {
+                                                visible: cursorTabs.current === "themes"
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: window.cursorThemes
+                                                    delegate: Rectangle {
+                                                        id: ctRow
+                                                        required property var modelData
+                                                        readonly property bool sel: window.cursor.kind !== "sakura" && window.cursor.name === modelData.name
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: window.s(38); radius: window.s(10)
+                                                        color: sel ? window.alpha(window.pink, 0.14) : (ctMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+                                                        border.width: 1; border.color: sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+                                                        MouseArea { id: ctMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCursorTheme(ctRow.modelData.name) }
+                                                        RowLayout {
+                                                            anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(12)
+                                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: ctRow.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                            Text { visible: ctRow.modelData.mine; text: "imported"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
+                                                            Text {
+                                                                visible: ctRow.modelData.mine && !ctRow.sel
+                                                                text: window.iDelete; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13)
+                                                                color: crx.containsMouse ? window.red : window.overlay1
+                                                                MouseArea { id: crx; anchors.fill: parent; anchors.margins: -window.s(5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeCursor(ctRow.modelData.name) }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Btn { Layout.fillWidth: true; label: "Import a cursor theme"; icon: window.iUpload; onClicked: cursorFile.open() }
+                                                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Find cursor themes on sites like gnome-look.org (XCursor themes). Download the .zip or .tar.gz and import it here."; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.overlay1 }
                                             }
                                         }
+                                    }
+
+                                    // ---------------- MOTION ----------------
+                                    LookPage {
                                         Card {
-                                            Layout.fillWidth: true
-                                            title: "Workspaces"
-                                            icon: window.iGrid
-                                            tint: window.mauve
-                                            SettingRow { label: "How many"; sub: "Buttons on the left of your bar"; Stepper { value: window.ui.workspaceCount || 8; from: 1; to: 10; onMoved: v => window.setUi("workspaceCount", v) } }
-                                        }
-                                        Card {
-                                            Layout.fillWidth: true
-                                            title: "Crypto in the bar"
-                                            icon: window.iChart
-                                            tint: window.peach
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Animations"
+                                            icon: window.iMotion
+                                            tint: window.teal
+                                            SettingRow { label: "Animations"; sub: "Turn off for a snappier feel on slow computers"; Toggle { checked: window.look.animations !== false; onToggled: on => window.setLook("animations", on) } }
                                             SettingRow {
-                                                label: "Coins shown"
-                                                sub: "The first ones in your watchlist"
-                                                Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                                label: "Speed"
+                                                Segmented {
+                                                    enabled: window.look.animations !== false
+                                                    tint: window.teal
+                                                    options: [{ key: "fast", label: "Fast" }, { key: "normal", label: "Normal" }, { key: "relaxed", label: "Relaxed" }]
+                                                    current: window.look.anim_speed || "normal"
+                                                    onPicked: key => window.setLook("anim_speed", key)
+                                                }
                                             }
-                                            Btn { Layout.fillWidth: true; label: "Pick which coins"; icon: window.iChart; tint: window.peach; onClicked: window.tab = window.pMarkets }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                            title: "Sakura intro"
+                                            icon: window.iRocket
+                                            tint: window.pink
+                                            SettingRow { label: "Play the intro"; sub: "The blossom animation when you log in (not when unlocking)"; Toggle { checked: window.ui.intro !== false; onToggled: on => window.setUi("intro", on) } }
                                         }
                                     }
                                 }
+                            }
+                            }
+                        }
+                        // =====================================================
+                        // BAR & DOCK
+                        // =====================================================
+                        Loader {   // built only while this page is open
+                            anchors.fill: parent
+                            active: window.tab === window.pBar
+                            visible: active
+                            sourceComponent: Component {
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: window.s(14)
+                                visible: window.tab === window.pBar
+
+                                // live preview: a tiny screen with your bar and dock
+                                Rectangle {
+                                    id: barPv
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: window.s(170)
+                                    radius: window.s(16)
+                                    clip: true
+                                    border.width: 1; border.color: window.alpha(window.text, 0.06)
+                                    gradient: Gradient {
+                                        GradientStop { position: 0; color: Qt.tint(window.crust, window.alpha(window.mauve, 0.28)) }
+                                        GradientStop { position: 1; color: window.crust }
+                                    }
+
+                                    readonly property color pvMain: mainPick.draft !== "" ? mainPick.draft : (window.bar.mainColor ? window.bar.mainColor : window.base)
+                                    readonly property color pvAccent: accentPick.draft !== "" ? accentPick.draft : (window.bar.accentColor ? window.bar.accentColor : window.blue)
+                                    readonly property bool pvCustom: mainPick.draft !== "" || !!window.bar.mainColor
+                                    readonly property color pvInk: !pvCustom ? window.text
+                                        : ((0.2126 * pvMain.r + 0.7152 * pvMain.g + 0.0722 * pvMain.b) > 0.55 ? "#1a1a1a" : "#f2f2f2")
+                                    readonly property real pvAlpha: window.bar.opacity === undefined ? 0.75 : window.bar.opacity
+                                    readonly property bool pvBottom: window.bar.position === "bottom"
+                                    readonly property bool dockOn: window.dockCfg.enabled !== false
+                                    readonly property string dockSide: window.dockCfg.position || "bottom"
+
+                                    // the bar
+                                    Item {
+                                        id: pvBar
+                                        x: window.s(12); width: parent.width - window.s(24); height: window.s(26)
+                                        y: barPv.pvBottom ? parent.height - height - window.s(10) : window.s(10)
+                                        Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                        Row {
+                                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                            spacing: window.s(5)
+                                            Rectangle {
+                                                height: window.s(26); width: wsRow.implicitWidth + window.s(12); radius: window.s(8)
+                                                color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+                                                border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+                                                Row {
+                                                    id: wsRow
+                                                    anchors.centerIn: parent
+                                                    spacing: window.s(3)
+                                                    Repeater {
+                                                        model: Math.min(window.ui.workspaceCount || 8, 10)
+                                                        delegate: Rectangle {
+                                                            required property int index
+                                                            width: window.s(16); height: window.s(16); radius: window.s(5)
+                                                            color: index === 0 ? barPv.pvAccent : window.alpha(barPv.pvInk, 0.1)
+                                                            Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(8); font.weight: Font.Black; color: index === 0 ? barPv.pvMain : barPv.pvInk }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Pill { visible: window.bar.showMedia !== false; text: "♪ now playing"; fg: window.alpha(barPv.pvInk, 0.75) }
+                                        }
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: window.s(5)
+                                            Pill {
+                                                fg: barPv.pvAccent
+                                                text: Qt.formatDateTime(previewClock.now, window.bar.clock24h ? (window.bar.clockSeconds === false ? "HH:mm" : "HH:mm:ss") : (window.bar.clockSeconds === false ? "h:mm AP" : "h:mm:ss AP"))
+                                                      + ((window.bar.showCrypto !== false && (window.bar.coins === undefined ? 3 : window.bar.coins) > 0)
+                                                         ? "  │  " + window.watchlist.slice(0, window.bar.coins === undefined ? 3 : window.bar.coins).map(c => window.coinSym(c)).join("  ")
+                                                         : "")
+                                            }
+                                            Pill { visible: window.bar.showVpn !== false; text: "VPN"; fg: window.green }
+                                        }
+                                        Row {
+                                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                            spacing: window.s(5)
+                                            Pill { text: "wifi  vol  bat"; fg: window.alpha(barPv.pvInk, 0.7) }
+                                        }
+                                        Timer { id: previewClock; property var now: new Date(); interval: 1000; running: window.tab === window.pBar; repeat: true; onTriggered: now = new Date() }
+                                    }
+
+                                    // the dock
+                                    Rectangle {
+                                        id: pvDock
+                                        visible: barPv.dockOn
+                                        readonly property bool vert: barPv.dockSide !== "bottom"
+                                        readonly property bool shareEdge: barPv.dockSide === "bottom" && barPv.pvBottom
+                                        width: vert ? window.s(23) : pvDockRow.implicitWidth + window.s(10)
+                                        height: vert ? pvDockRow.implicitHeight + window.s(10) : window.s(23)
+                                        radius: window.s(8)
+                                        color: window.alpha(barPv.pvMain, barPv.pvAlpha)
+                                        border.width: 1; border.color: window.alpha(barPv.pvInk, 0.08)
+                                        opacity: window.dockCfg.mode === "always" ? 1 : 0.6
+                                        x: barPv.dockSide === "left" ? window.s(10) : (barPv.dockSide === "right" ? parent.width - width - window.s(10) : (parent.width - width) / 2)
+                                        y: vert ? ((barPv.pvBottom ? window.s(8) : window.s(44)) + (barPv.pvBottom ? parent.height - window.s(44) : parent.height - window.s(8)) - height) / 2
+                                                : parent.height - height - window.s(10) - (shareEdge ? window.s(2) : 0)
+                                        Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                        Behavior on y { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                        Grid {
+                                            id: pvDockRow
+                                            anchors.centerIn: parent
+                                            spacing: window.s(4)
+                                            rows: pvDock.vert ? 6 : 1
+                                            columns: pvDock.vert ? 1 : 6
+                                            Repeater {
+                                                model: [window.pink, window.blue, window.green, window.peach, window.mauve, window.alpha(barPv.pvInk, 0.25)]
+                                                delegate: Rectangle {
+                                                    required property var modelData
+                                                    required property int index
+                                                    width: window.s(13); height: window.s(13); radius: window.s(4)
+                                                    color: modelData
+                                                    Rectangle {
+                                                        visible: window.dockCfg.indicators !== false && index < 2
+                                                        width: index === 0 ? window.s(8) : window.s(3); height: window.s(2); radius: 1
+                                                        color: index === 0 ? barPv.pvAccent : barPv.pvInk
+                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        anchors.top: parent.bottom; anchors.topMargin: window.s(1)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        visible: barPv.dockOn && window.dockCfg.mode !== "always"
+                                        anchors.horizontalCenter: pvDock.horizontalCenter
+                                        y: pvDock.vert ? pvDock.y + pvDock.height + window.s(4) : pvDock.y - height - window.s(4)
+                                        text: "shows on hover"
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Bold
+                                        color: window.alpha(window.text, 0.5)
+                                    }
+                                }
+
+                                Flickable {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: barCols.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    RowLayout {
+                                        id: barCols
+                                        width: parent.width - window.s(10)
+                                        spacing: window.s(16)
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignTop
+                                            spacing: window.s(14)
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Colors"
+                                                icon: window.iPalette
+                                                subtitle: "For the bar and the dock. Text color is picked for you so it stays readable."
+                                                ColorPick {
+                                                    id: mainPick
+                                                    objectName: "mainPick"
+                                                    label: "Main color"
+                                                    sub: "the background"
+                                                    hex: window.bar.mainColor || ""
+                                                    fallback: window.base
+                                                    swatches: window.barMainSwatches
+                                                    onChosen: h => window.setUi("bar.mainColor", h)
+                                                }
+                                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
+                                                ColorPick {
+                                                    id: accentPick
+                                                    label: "Accent color"
+                                                    sub: "active workspace, clock, dock highlights"
+                                                    hex: window.bar.accentColor || ""
+                                                    fallback: window.blue
+                                                    swatches: window.barAccentSwatches
+                                                    onChosen: h => window.setUi("bar.accentColor", h)
+                                                }
+                                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.alpha(window.text, 0.06) }
+                                                SettingRow {
+                                                    label: "Opacity"
+                                                    sub: "100% is fully solid"
+                                                    Stepper { value: window.bar.opacity === undefined ? 0.75 : window.bar.opacity; from: 0.3; to: 1; stepSize: 0.05; displayScale: 100; suffix: "%"; onMoved: v => window.setUi("bar.opacity", v) }
+                                                }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Show in the bar"
+                                                icon: window.iBar
+                                                SettingRow { label: "Music player"; sub: "Only shows while something is playing"; Toggle { checked: window.bar.showMedia !== false; onToggled: on => window.setUi("bar.showMedia", on) } }
+                                                SettingRow { label: "Crypto ticker"; sub: "Next to the clock"; Toggle { checked: window.bar.showCrypto !== false; onToggled: on => window.setUi("bar.showCrypto", on) } }
+                                                SettingRow { label: "VPN button"; Toggle { checked: window.bar.showVpn !== false; onToggled: on => window.setUi("bar.showVpn", on) } }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Clock"
+                                                icon: window.iClock
+                                                tint: window.blue
+                                                SettingRow { label: "24-hour time"; sub: "14:30 instead of 2:30 PM"; Toggle { checked: window.bar.clock24h === true; onToggled: on => window.setUi("bar.clock24h", on) } }
+                                                SettingRow { label: "Show seconds"; Toggle { checked: window.bar.clockSeconds !== false; onToggled: on => window.setUi("bar.clockSeconds", on) } }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.preferredWidth: window.s(420)
+                                            Layout.maximumWidth: window.s(420)
+                                            Layout.fillWidth: false
+                                            Layout.alignment: Qt.AlignTop
+                                            spacing: window.s(14)
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Position"
+                                                icon: window.iResize
+                                                tint: window.blue
+                                                SettingRow {
+                                                    label: "Bar sits at the"
+                                                    Segmented {
+                                                        options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
+                                                        current: window.bar.position || "top"
+                                                        tint: window.blue
+                                                        onPicked: k => window.setUi("bar.position", k)
+                                                    }
+                                                }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Dock"
+                                                icon: window.iApps
+                                                tint: window.mauve
+                                                subtitle: "Your most-used apps plus anything open. Click to open an app or jump to it, right-click for more. The grid button opens Search."
+                                                SettingRow { label: "Show the dock"; Toggle { checked: window.dockCfg.enabled !== false; onToggled: on => window.setUi("dock.enabled", on) } }
+                                                SettingRow {
+                                                    label: "Show it"
+                                                    sub: window.dockCfg.mode === "always" ? "Stays up, floating over your windows" : "Slides in when the mouse touches the edge"
+                                                    Segmented {
+                                                        enabled: window.dockCfg.enabled !== false
+                                                        options: [{ key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
+                                                        current: window.dockCfg.mode || "hover"
+                                                        tint: window.mauve
+                                                        onPicked: k => window.setUi("dock.mode", k)
+                                                    }
+                                                }
+                                                SettingRow {
+                                                    label: "Side"
+                                                    Segmented {
+                                                        enabled: window.dockCfg.enabled !== false
+                                                        options: [{ key: "left", label: "Left" }, { key: "bottom", label: "Bottom" }, { key: "right", label: "Right" }]
+                                                        current: window.dockCfg.position || "bottom"
+                                                        tint: window.mauve
+                                                        onPicked: k => window.setUi("dock.position", k)
+                                                    }
+                                                }
+                                                SettingRow { label: "Mark open apps"; sub: "A dot per window, a bar for the one in front"; Toggle { enabled: window.dockCfg.enabled !== false; checked: window.dockCfg.indicators !== false; onToggled: on => window.setUi("dock.indicators", on) } }
+                                                SettingRow { label: "Apps shown"; sub: "Most used first"; Stepper { enabled: window.dockCfg.enabled !== false; value: window.dockCfg.count || 6; from: 3; to: 12; onMoved: v => window.setUi("dock.count", v) } }
+                                                Text {
+                                                    visible: window.dockCfg.enabled !== false && window.dockCfg.mode !== "always" && (window.dockCfg.position || "bottom") === "bottom" && window.bar.position === "bottom"
+                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                    text: "With the bar at the bottom too, the dock covers the middle of the bar while it's showing."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
+                                                }
+                                                Btn {
+                                                    Layout.fillWidth: true
+                                                    label: "Forget most-used apps"
+                                                    confirm: true; confirmLabel: "Click again to forget"
+                                                    onClicked: window.enqueue(["sakura", "dock", "forget", "all"], (code) => { if (code === 0) window.toast("The dock will learn your apps again"); })
+                                                }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Desktop widgets"
+                                                icon: window.iGrid
+                                                tint: window.pink
+                                                subtitle: "Clock, now playing, lyrics, weather, calendar, system stats and notes on your wallpaper. Press Super + Shift + W anywhere to move, resize, add or remove them."
+                                                SettingRow {
+                                                    label: "Show widgets"
+                                                    Toggle { checked: window.ui.widgetsOn !== false; onToggled: on => { let u = Object.assign({}, window.ui); u.widgetsOn = on; window.ui = u; window.enqueue(["sakura", "widgets", "show", on ? "on" : "off"], null); } }
+                                                }
+                                                Btn {
+                                                    Layout.fillWidth: true; primary: true
+                                                    label: "Edit widgets on screen"
+                                                    icon: window.iGrid
+                                                    onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh close; sleep 0.3; sakura widgets edit on"])
+                                                }
+                                                Btn {
+                                                    Layout.fillWidth: true
+                                                    label: "Reset to the default widgets"
+                                                    confirm: true; confirmLabel: "Click again to reset"
+                                                    onClicked: window.enqueue(["sakura", "widgets", "reset"], (c) => { if (c === 0) window.toast("Widgets reset"); })
+                                                }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Workspaces"
+                                                icon: window.iGrid
+                                                tint: window.mauve
+                                                SettingRow { label: "How many"; sub: "Buttons on the left of your bar"; Stepper { value: window.ui.workspaceCount || 8; from: 1; to: 10; onMoved: v => window.setUi("workspaceCount", v) } }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Crypto in the bar"
+                                                icon: window.iChart
+                                                tint: window.peach
+                                                SettingRow {
+                                                    label: "Coins shown"
+                                                    sub: "The first ones in your watchlist"
+                                                    Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                                }
+                                                Btn { Layout.fillWidth: true; label: "Pick which coins"; icon: window.iChart; tint: window.peach; onClicked: window.tab = window.pMarkets }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             }
                         }
 
                         // =====================================================
                         // MARKETS
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pMarkets
+                            active: window.tab === window.pMarkets
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pMarkets
 
-                            // ---- watchlist ----
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: window.s(12)
-
-                                RowLayout {
+                                // ---- watchlist ----
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: window.s(10)
-                                    Field {
-                                        id: coinSearch
+                                    Layout.fillHeight: true
+                                    spacing: window.s(12)
+
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(44)
-                                        icon: window.iSearch
-                                        placeholder: "Add a coin… (monero, pepe, chainlink)"
-                                        onAccepted: window.searchCoins(text)
-                                        onTextChanged: if (text.trim() === "") window.coinResults = []
+                                        spacing: window.s(10)
+                                        Field {
+                                            id: coinSearch
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: window.s(44)
+                                            icon: window.iSearch
+                                            placeholder: "Add a coin… (monero, pepe, chainlink)"
+                                            onAccepted: window.searchCoins(text)
+                                            onTextChanged: if (text.trim() === "") window.coinResults = []
+                                        }
+                                        Btn {
+                                            Layout.preferredHeight: window.s(44)
+                                            primary: true
+                                            label: window.coinResults.length ? "Done" : "Search"
+                                            busy: window.coinSearching
+                                            enabled: coinSearch.text.trim() !== "" || window.coinResults.length > 0
+                                            onClicked: { if (window.coinResults.length) { window.coinResults = []; coinSearch.text = ""; } else window.searchCoins(coinSearch.text); }
+                                        }
                                     }
-                                    Btn {
-                                        Layout.preferredHeight: window.s(44)
-                                        primary: true
-                                        label: window.coinResults.length ? "Done" : "Search"
-                                        busy: window.coinSearching
-                                        enabled: coinSearch.text.trim() !== "" || window.coinResults.length > 0
-                                        onClicked: { if (window.coinResults.length) { window.coinResults = []; coinSearch.text = ""; } else window.searchCoins(coinSearch.text); }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: window.s(16)
+                                        color: window.alpha(window.surface0, 0.3)
+                                        border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                        // search results
+                                        ListView {
+                                            id: coinResultsList
+                                            anchors.fill: parent; anchors.margins: window.s(8)
+                                            visible: window.coinResults.length > 0
+                                            clip: true; spacing: window.s(3)
+                                            model: window.coinResults
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            delegate: Rectangle {
+                                                id: cr
+                                                required property var modelData
+                                                readonly property bool have: window.watchlist.indexOf(modelData.id) !== -1
+                                                width: coinResultsList.width - window.s(8); height: window.s(54); radius: window.s(11)
+                                                color: crMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                                MouseArea { id: crMa; anchors.fill: parent; hoverEnabled: true }
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(10)
+                                                    spacing: window.s(12)
+                                                    Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: cr.modelData.thumb || ""; initial: cr.modelData.symbol.charAt(0); ring: window.peach }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
+                                                        Text { text: cr.modelData.symbol + "  " + cr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Text { text: cr.modelData.rank ? ("rank #" + cr.modelData.rank) : "unranked"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                    }
+                                                    Btn {
+                                                        label: cr.have ? "Added" : "Add"; icon: cr.have ? window.iCheck : window.iPlus
+                                                        primary: !cr.have; tint: cr.have ? window.green : window.pink
+                                                        enabled: !cr.have
+                                                        onClicked: window.coinAction(["add", cr.modelData.id], "Added " + cr.modelData.symbol)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // watchlist
+                                        ListView {
+                                            id: watchList
+                                            anchors.fill: parent; anchors.margins: window.s(8)
+                                            visible: window.coinResults.length === 0
+                                            clip: true; spacing: window.s(3)
+                                            model: window.watchlist
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            header: Item {
+                                                width: watchList.width; height: window.s(30)
+                                                Text {
+                                                    anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.verticalCenter: parent.verticalCenter
+                                                    text: "YOUR WATCHLIST (" + window.watchlist.length + ")  ·  top " + (window.bar.coins === undefined ? 3 : window.bar.coins) + " show in the bar"
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                                }
+                                            }
+                                            delegate: Rectangle {
+                                                id: wc
+                                                required property var modelData
+                                                required property int index
+                                                readonly property var d: window.coinData[modelData] || null
+                                                readonly property bool inBar: window.bar.showCrypto !== false && index < (window.bar.coins === undefined ? 3 : window.bar.coins)
+                                                readonly property bool up: wc.d ? Number(wc.d.ch24h) >= 0 : true
+                                                width: watchList.width - window.s(8); height: window.s(56); radius: window.s(11)
+                                                color: wcMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                                MouseArea { id: wcMa; anchors.fill: parent; hoverEnabled: true }
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
+                                                    spacing: window.s(12)
+                                                    Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: wc.d ? (wc.d.image || "") : ""; initial: window.coinSym(wc.modelData).charAt(0); ring: wc.inBar ? window.pink : window.overlay0 }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
+                                                        RowLayout {
+                                                            spacing: window.s(7)
+                                                            Text { text: window.coinSym(wc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                            Rectangle {
+                                                                visible: wc.inBar
+                                                                implicitWidth: inBarT.implicitWidth + window.s(10); implicitHeight: window.s(17); radius: height / 2
+                                                                color: window.alpha(window.pink, 0.2)
+                                                                Text { id: inBarT; anchors.centerIn: parent; text: "in bar"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.pink }
+                                                            }
+                                                        }
+                                                        Text { text: wc.d ? wc.d.name : wc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: false
+                                                        Layout.preferredWidth: window.s(120)
+                                                        spacing: 0
+                                                        Text { Layout.alignment: Qt.AlignRight; text: wc.d ? window.money(wc.d.price, wc.d.sym) : "…"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                        Text { Layout.alignment: Qt.AlignRight; visible: wc.d !== null; text: wc.d ? ((wc.up ? "▲ " : "▼ ") + Math.abs(Number(wc.d.ch24h)).toFixed(2) + "%") : ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: wc.up ? window.green : window.red }
+                                                    }
+                                                    Item { Layout.preferredWidth: window.s(4) }
+                                                    Btn { icon: window.iUp; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index > 0; onClicked: window.coinAction(["move", wc.modelData, "up"], "") }
+                                                    Btn { icon: window.iDownA; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index < window.watchlist.length - 1; onClicked: window.coinAction(["move", wc.modelData, "down"], "") }
+                                                    Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); confirm: true; confirmLabel: "?"; onClicked: window.coinAction(["remove", wc.modelData], "Removed " + window.coinSym(wc.modelData)) }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
+                                // ---- settings + alerts ----
+                                Flickable {
+                                    id: mkFlick
+                                    Layout.preferredWidth: window.s(360)
+                                    Layout.maximumWidth: window.s(360)
                                     Layout.fillHeight: true
-                                    radius: window.s(16)
-                                    color: window.alpha(window.surface0, 0.3)
-                                    border.width: 1; border.color: window.alpha(window.text, 0.05)
+                                    contentWidth: width
+                                    contentHeight: mkCol.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                    // search results
-                                    ListView {
-                                        id: coinResultsList
-                                        anchors.fill: parent; anchors.margins: window.s(8)
-                                        visible: window.coinResults.length > 0
-                                        clip: true; spacing: window.s(3)
-                                        model: window.coinResults
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                        delegate: Rectangle {
-                                            id: cr
-                                            required property var modelData
-                                            readonly property bool have: window.watchlist.indexOf(modelData.id) !== -1
-                                            width: coinResultsList.width - window.s(8); height: window.s(54); radius: window.s(11)
-                                            color: crMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
-                                            MouseArea { id: crMa; anchors.fill: parent; hoverEnabled: true }
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(10)
-                                                spacing: window.s(12)
-                                                Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: cr.modelData.thumb || ""; initial: cr.modelData.symbol.charAt(0); ring: window.peach }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
-                                                    Text { text: cr.modelData.symbol + "  " + cr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Text { text: cr.modelData.rank ? ("rank #" + cr.modelData.rank) : "unranked"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                }
-                                                Btn {
-                                                    label: cr.have ? "Added" : "Add"; icon: cr.have ? window.iCheck : window.iPlus
-                                                    primary: !cr.have; tint: cr.have ? window.green : window.pink
-                                                    enabled: !cr.have
-                                                    onClicked: window.coinAction(["add", cr.modelData.id], "Added " + cr.modelData.symbol)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColumnLayout {
+                                        id: mkCol
+                                        width: mkFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    // watchlist
-                                    ListView {
-                                        id: watchList
-                                        anchors.fill: parent; anchors.margins: window.s(8)
-                                        visible: window.coinResults.length === 0
-                                        clip: true; spacing: window.s(3)
-                                        model: window.watchlist
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                        header: Item {
-                                            width: watchList.width; height: window.s(30)
-                                            Text {
-                                                anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.verticalCenter: parent.verticalCenter
-                                                text: "YOUR WATCHLIST (" + window.watchlist.length + ")  ·  top " + (window.bar.coins === undefined ? 3 : window.bar.coins) + " show in the bar"
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                            }
-                                        }
-                                        delegate: Rectangle {
-                                            id: wc
-                                            required property var modelData
-                                            required property int index
-                                            readonly property var d: window.coinData[modelData] || null
-                                            readonly property bool inBar: window.bar.showCrypto !== false && index < (window.bar.coins === undefined ? 3 : window.bar.coins)
-                                            readonly property bool up: wc.d ? Number(wc.d.ch24h) >= 0 : true
-                                            width: watchList.width - window.s(8); height: window.s(56); radius: window.s(11)
-                                            color: wcMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
-                                            MouseArea { id: wcMa; anchors.fill: parent; hoverEnabled: true }
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
-                                                spacing: window.s(12)
-                                                Avatar { Layout.preferredWidth: window.s(30); Layout.preferredHeight: window.s(30); url: wc.d ? (wc.d.image || "") : ""; initial: window.coinSym(wc.modelData).charAt(0); ring: wc.inBar ? window.pink : window.overlay0 }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
-                                                    RowLayout {
-                                                        spacing: window.s(7)
-                                                        Text { text: window.coinSym(wc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                                        Rectangle {
-                                                            visible: wc.inBar
-                                                            implicitWidth: inBarT.implicitWidth + window.s(10); implicitHeight: window.s(17); radius: height / 2
-                                                            color: window.alpha(window.pink, 0.2)
-                                                            Text { id: inBarT; anchors.centerIn: parent; text: "in bar"; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.pink }
-                                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Currency"
+                                            icon: window.iChart
+                                            tint: window.green
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: window.currencies
+                                                    delegate: Rectangle {
+                                                        id: cu
+                                                        required property var modelData
+                                                        readonly property bool on: (window.markets.currency || "usd") === modelData.key
+                                                        height: window.s(30); width: cuT.implicitWidth + window.s(20); radius: height / 2
+                                                        color: cu.on ? window.green : (cuMa.containsMouse ? window.alpha(window.green, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Text { id: cuT; anchors.centerIn: parent; text: cu.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cu.on ? window.crust : window.text }
+                                                        MouseArea { id: cuMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCurrency(cu.modelData.key) }
                                                     }
-                                                    Text { text: wc.d ? wc.d.name : wc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
                                                 }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: false
-                                                    Layout.preferredWidth: window.s(120)
-                                                    spacing: 0
-                                                    Text { Layout.alignment: Qt.AlignRight; text: wc.d ? window.money(wc.d.price, wc.d.sym) : "…"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                                    Text { Layout.alignment: Qt.AlignRight; visible: wc.d !== null; text: wc.d ? ((wc.up ? "▲ " : "▼ ") + Math.abs(Number(wc.d.ch24h)).toFixed(2) + "%") : ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: wc.up ? window.green : window.red }
+                                            }
+                                            SettingRow {
+                                                label: "Coins in the bar"
+                                                Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
+                                            }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Price alerts"
+                                            icon: window.iBell
+                                            tint: window.yellow
+                                            subtitle: "A notification pops up when it happens. Checked every minute while your bar is running."
+
+                                            Repeater {
+                                                model: window.markets.alerts || []
+                                                delegate: RowLayout {
+                                                    id: al
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(10)
+                                                    Text { text: window.iBell; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.yellow }
+                                                    Text {
+                                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                                        text: window.coinSym(al.modelData.coin) + (al.modelData.type === "above" ? " goes above " : al.modelData.type === "below" ? " drops below " : " moves ")
+                                                              + (al.modelData.type === "move" ? (al.modelData.value + "% in an hour") : window.money(al.modelData.value, (window.coinData[al.modelData.coin] || {}).sym))
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text
+                                                    }
+                                                    Btn { icon: window.iDelete; tint: window.red; implicitWidth: window.s(32); onClicked: window.removeAlert(al.modelData.id) }
                                                 }
-                                                Item { Layout.preferredWidth: window.s(4) }
-                                                Btn { icon: window.iUp; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index > 0; onClicked: window.coinAction(["move", wc.modelData, "up"], "") }
-                                                Btn { icon: window.iDownA; tint: window.overlay1; implicitWidth: window.s(32); enabled: wc.index < window.watchlist.length - 1; onClicked: window.coinAction(["move", wc.modelData, "down"], "") }
-                                                Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); confirm: true; confirmLabel: "?"; onClicked: window.coinAction(["remove", wc.modelData], "Removed " + window.coinSym(wc.modelData)) }
+                                            }
+                                            Rectangle { visible: (window.markets.alerts || []).length > 0; Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
+
+                                            Text { text: "NEW ALERT"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(5)
+                                                Repeater {
+                                                    model: window.watchlist
+                                                    delegate: Rectangle {
+                                                        id: ac
+                                                        required property var modelData
+                                                        readonly property bool on: window.alertCoin === modelData
+                                                        height: window.s(26); width: acT.implicitWidth + window.s(16); radius: height / 2
+                                                        color: ac.on ? window.yellow : (acMa.containsMouse ? window.alpha(window.yellow, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Text { id: acT; anchors.centerIn: parent; text: window.coinSym(ac.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: ac.on ? window.crust : window.text }
+                                                        MouseArea { id: acMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.alertCoin = ac.modelData }
+                                                    }
+                                                }
+                                            }
+                                            Segmented {
+                                                tint: window.yellow
+                                                options: [{ key: "above", label: "Goes above" }, { key: "below", label: "Drops below" }, { key: "move", label: "Moves %" }]
+                                                current: window.alertType
+                                                onPicked: key => window.alertType = key
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Field {
+                                                    id: alertValue; key: "alertValue"
+                                                    Layout.fillWidth: true
+                                                    placeholder: window.alertType === "move" ? "Percent, like 5" : ("Price, now " + ((window.coinData[window.alertCoin] || null) ? window.money(window.coinData[window.alertCoin].price, window.coinData[window.alertCoin].sym) : "…"))
+                                                    onAccepted: window.addAlert(text)
+                                                }
+                                                Btn { primary: true; tint: window.yellow; label: "Add"; icon: window.iBell; enabled: alertValue.text.trim() !== ""; onClicked: window.addAlert(alertValue.text) }
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            // ---- settings + alerts ----
-                            Flickable {
-                                id: mkFlick
-                                Layout.preferredWidth: window.s(360)
-                                Layout.maximumWidth: window.s(360)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: mkCol.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: mkCol
-                                    width: mkFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Currency"
-                                        icon: window.iChart
-                                        tint: window.green
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: window.currencies
-                                                delegate: Rectangle {
-                                                    id: cu
-                                                    required property var modelData
-                                                    readonly property bool on: (window.markets.currency || "usd") === modelData.key
-                                                    height: window.s(30); width: cuT.implicitWidth + window.s(20); radius: height / 2
-                                                    color: cu.on ? window.green : (cuMa.containsMouse ? window.alpha(window.green, 0.2) : window.alpha(window.surface1, 0.55))
-                                                    Text { id: cuT; anchors.centerIn: parent; text: cu.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cu.on ? window.crust : window.text }
-                                                    MouseArea { id: cuMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setCurrency(cu.modelData.key) }
-                                                }
-                                            }
-                                        }
-                                        SettingRow {
-                                            label: "Coins in the bar"
-                                            Stepper { enabled: window.bar.showCrypto !== false; value: window.bar.coins === undefined ? 3 : window.bar.coins; from: 0; to: 6; onMoved: v => window.setUi("bar.coins", v) }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Price alerts"
-                                        icon: window.iBell
-                                        tint: window.yellow
-                                        subtitle: "A notification pops up when it happens. Checked every minute while your bar is running."
-
-                                        Repeater {
-                                            model: window.markets.alerts || []
-                                            delegate: RowLayout {
-                                                id: al
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                spacing: window.s(10)
-                                                Text { text: window.iBell; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.yellow }
-                                                Text {
-                                                    Layout.fillWidth: true; elide: Text.ElideRight
-                                                    text: window.coinSym(al.modelData.coin) + (al.modelData.type === "above" ? " goes above " : al.modelData.type === "below" ? " drops below " : " moves ")
-                                                          + (al.modelData.type === "move" ? (al.modelData.value + "% in an hour") : window.money(al.modelData.value, (window.coinData[al.modelData.coin] || {}).sym))
-                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text
-                                                }
-                                                Btn { icon: window.iDelete; tint: window.red; implicitWidth: window.s(32); onClicked: window.removeAlert(al.modelData.id) }
-                                            }
-                                        }
-                                        Rectangle { visible: (window.markets.alerts || []).length > 0; Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
-
-                                        Text { text: "NEW ALERT"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(5)
-                                            Repeater {
-                                                model: window.watchlist
-                                                delegate: Rectangle {
-                                                    id: ac
-                                                    required property var modelData
-                                                    readonly property bool on: window.alertCoin === modelData
-                                                    height: window.s(26); width: acT.implicitWidth + window.s(16); radius: height / 2
-                                                    color: ac.on ? window.yellow : (acMa.containsMouse ? window.alpha(window.yellow, 0.2) : window.alpha(window.surface1, 0.55))
-                                                    Text { id: acT; anchors.centerIn: parent; text: window.coinSym(ac.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: ac.on ? window.crust : window.text }
-                                                    MouseArea { id: acMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.alertCoin = ac.modelData }
-                                                }
-                                            }
-                                        }
-                                        Segmented {
-                                            tint: window.yellow
-                                            options: [{ key: "above", label: "Goes above" }, { key: "below", label: "Drops below" }, { key: "move", label: "Moves %" }]
-                                            current: window.alertType
-                                            onPicked: key => window.alertType = key
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Field {
-                                                id: alertValue
-                                                Layout.fillWidth: true
-                                                placeholder: window.alertType === "move" ? "Percent, like 5" : ("Price, now " + ((window.coinData[window.alertCoin] || null) ? window.money(window.coinData[window.alertCoin].price, window.coinData[window.alertCoin].sym) : "…"))
-                                                onAccepted: window.addAlert(text)
-                                            }
-                                            Btn { primary: true; tint: window.yellow; label: "Add"; icon: window.iBell; enabled: alertValue.text.trim() !== ""; onClicked: window.addAlert(alertValue.text) }
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // KEYBOARD & INPUT
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pKeyboard
+                            active: window.tab === window.pKeyboard
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pKeyboard
 
-                            // ---- shortcuts ----
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: window.s(12)
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(10)
-                                    Field {
-                                        id: keysSearch
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(44)
-                                        icon: window.iSearch
-                                        placeholder: "Find a shortcut…"
-                                        onTextChanged: window.keysQuery = text
-                                    }
-                                    Btn { Layout.preferredHeight: window.s(44); primary: true; label: "Add shortcut"; icon: window.iPlus; onClicked: window.startKeyEdit(null) }
-                                }
-
-                                // editor (add or change)
-                                Rectangle {
-                                    visible: window.keyEdit !== null
-                                    Layout.fillWidth: true
-                                    implicitHeight: kedCol.implicitHeight + window.s(30)
-                                    radius: window.s(16)
-                                    color: window.alpha(window.pink, 0.08)
-                                    border.width: 1; border.color: window.alpha(window.pink, 0.35)
-                                    ColumnLayout {
-                                        id: kedCol
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                        anchors.margins: window.s(15)
-                                        spacing: window.s(10)
-                                        Text {
-                                            text: window.keyEdit && window.keyEdit.mode === "set" ? ("New keys for \"" + window.keyEdit.label + "\"") : "New shortcut"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: ["SUPER", "CTRL", "ALT", "SHIFT"]
-                                                delegate: Rectangle {
-                                                    id: mk
-                                                    required property var modelData
-                                                    readonly property bool on: window.keyEdit !== null && window.keyEdit.mods.indexOf(modelData) !== -1
-                                                    implicitWidth: mkT.implicitWidth + window.s(22); implicitHeight: window.s(34); radius: window.s(10)
-                                                    color: mk.on ? window.pink : (mkMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.6))
-                                                    Text { id: mkT; anchors.centerIn: parent; text: mk.modelData === "SUPER" ? "Super" : mk.modelData.charAt(0) + mk.modelData.slice(1).toLowerCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: mk.on ? window.crust : window.text }
-                                                    MouseArea { id: mkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.toggleEditMod(mk.modelData) }
-                                                }
-                                            }
-                                            Text { text: "+"; font.family: "JetBrains Mono"; font.pixelSize: window.s(16); font.weight: Font.Black; color: window.overlay1 }
-                                            Field {
-                                                id: kedKey
-                                                Layout.preferredWidth: window.s(150)
-                                                placeholder: "Key, like B"
-                                                text: window.keyEdit ? window.keyEdit.key : ""
-                                                onAccepted: kedSave.clicked()
-                                            }
-                                        }
-                                        Field {
-                                            id: kedCmd
-                                            visible: window.keyEdit !== null && window.keyEdit.mode === "add"
-                                            Layout.fillWidth: true
-                                            placeholder: "What it opens: an app name or a command"
-                                            onAccepted: kedSave.clicked()
-                                        }
-                                        Flow {
-                                            visible: kedCmd.visible && window.appMatches(kedCmd.text, 6).length > 0
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: kedCmd.visible ? window.appMatches(kedCmd.text, 6) : []
-                                                delegate: Rectangle {
-                                                    id: ksg
-                                                    required property var modelData
-                                                    height: window.s(28); width: ksgT.implicitWidth + window.s(18); radius: height / 2
-                                                    color: ksgMa.containsMouse ? window.alpha(window.pink, 0.25) : window.alpha(window.surface1, 0.6)
-                                                    Text { id: ksgT; anchors.centerIn: parent; text: ksg.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.text }
-                                                    MouseArea { id: ksgMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kedCmd.text = ksg.modelData.cmd }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Item { Layout.fillWidth: true }
-                                            Btn { label: "Cancel"; tint: window.overlay1; onClicked: { window.keyEdit = null; kedCmd.text = ""; } }
-                                            Btn { id: kedSave; primary: true; label: "Save"; icon: window.iCheck; onClicked: { window.saveKeyEdit(kedKey.text, kedCmd.text); kedCmd.text = ""; } }
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
+                                // ---- shortcuts ----
+                                ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
-                                    radius: window.s(16)
-                                    color: window.alpha(window.surface0, 0.3)
-                                    border.width: 1; border.color: window.alpha(window.text, 0.05)
+                                    spacing: window.s(12)
 
-                                    ListView {
-                                        id: keysView
-                                        anchors.fill: parent; anchors.margins: window.s(8)
-                                        clip: true; spacing: window.s(2)
-                                        model: window.keysShown
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                        section.property: "group"
-                                        section.criteria: ViewSection.FullString
-                                        section.delegate: Item {
-                                            required property string section
-                                            width: keysView.width; height: window.s(32)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(10)
+                                        Field {
+                                            id: keysSearch
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: window.s(44)
+                                            icon: window.iSearch
+                                            placeholder: "Find a shortcut…"
+                                            onTextChanged: window.keysQuery = text
+                                        }
+                                        Btn { Layout.preferredHeight: window.s(44); primary: true; label: "Add shortcut"; icon: window.iPlus; onClicked: window.startKeyEdit(null) }
+                                    }
+
+                                    // editor (add or change)
+                                    Rectangle {
+                                        visible: window.keyEdit !== null
+                                        Layout.fillWidth: true
+                                        implicitHeight: kedCol.implicitHeight + window.s(30)
+                                        radius: window.s(16)
+                                        color: window.alpha(window.pink, 0.08)
+                                        border.width: 1; border.color: window.alpha(window.pink, 0.35)
+                                        ColumnLayout {
+                                            id: kedCol
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                            anchors.margins: window.s(15)
+                                            spacing: window.s(10)
                                             Text {
-                                                anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.bottom: parent.bottom; anchors.bottomMargin: window.s(6)
-                                                text: (section === "" ? "ADDED BY YOU" : section.toUpperCase())
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                                text: window.keyEdit && window.keyEdit.mode === "set" ? ("New keys for \"" + window.keyEdit.label + "\"") : "New shortcut"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: ["SUPER", "CTRL", "ALT", "SHIFT"]
+                                                    delegate: Rectangle {
+                                                        id: mk
+                                                        required property var modelData
+                                                        readonly property bool on: window.keyEdit !== null && window.keyEdit.mods.indexOf(modelData) !== -1
+                                                        implicitWidth: mkT.implicitWidth + window.s(22); implicitHeight: window.s(34); radius: window.s(10)
+                                                        color: mk.on ? window.pink : (mkMa.containsMouse ? window.alpha(window.pink, 0.2) : window.alpha(window.surface1, 0.6))
+                                                        Text { id: mkT; anchors.centerIn: parent; text: mk.modelData === "SUPER" ? "Super" : mk.modelData.charAt(0) + mk.modelData.slice(1).toLowerCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: mk.on ? window.crust : window.text }
+                                                        MouseArea { id: mkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.toggleEditMod(mk.modelData) }
+                                                    }
+                                                }
+                                                Text { text: "+"; font.family: "JetBrains Mono"; font.pixelSize: window.s(16); font.weight: Font.Black; color: window.overlay1 }
+                                                Field {
+                                                    id: kedKey
+                                                    Layout.preferredWidth: window.s(150)
+                                                    placeholder: "Key, like B"
+                                                    text: window.keyEdit ? window.keyEdit.key : ""
+                                                    onAccepted: kedSave.clicked()
+                                                }
+                                            }
+                                            Field {
+                                                id: kedCmd
+                                                visible: window.keyEdit !== null && window.keyEdit.mode === "add"
+                                                Layout.fillWidth: true
+                                                placeholder: "What it opens: an app name or a command"
+                                                onAccepted: kedSave.clicked()
+                                            }
+                                            Flow {
+                                                visible: kedCmd.visible && window.appMatches(kedCmd.text, 6).length > 0
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: kedCmd.visible ? window.appMatches(kedCmd.text, 6) : []
+                                                    delegate: Rectangle {
+                                                        id: ksg
+                                                        required property var modelData
+                                                        height: window.s(28); width: ksgT.implicitWidth + window.s(18); radius: height / 2
+                                                        color: ksgMa.containsMouse ? window.alpha(window.pink, 0.25) : window.alpha(window.surface1, 0.6)
+                                                        Text { id: ksgT; anchors.centerIn: parent; text: ksg.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.text }
+                                                        MouseArea { id: ksgMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kedCmd.text = ksg.modelData.cmd }
+                                                    }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Item { Layout.fillWidth: true }
+                                                Btn { label: "Cancel"; tint: window.overlay1; onClicked: { window.keyEdit = null; kedCmd.text = ""; } }
+                                                Btn { id: kedSave; primary: true; label: "Save"; icon: window.iCheck; onClicked: { window.saveKeyEdit(kedKey.text, kedCmd.text); kedCmd.text = ""; } }
                                             }
                                         }
-                                        delegate: Rectangle {
-                                            id: kbr
-                                            required property var modelData
-                                            width: keysView.width - window.s(8); height: window.s(44); radius: window.s(10)
-                                            color: kbrMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
-                                            opacity: kbr.modelData.off ? 0.5 : 1
-                                            MouseArea { id: kbrMa; anchors.fill: parent; hoverEnabled: true }
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
-                                                spacing: window.s(10)
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: window.s(16)
+                                        color: window.alpha(window.surface0, 0.3)
+                                        border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                        ListView {
+                                            id: keysView
+                                            anchors.fill: parent; anchors.margins: window.s(8)
+                                            clip: true; spacing: window.s(2)
+                                            model: window.keysShown
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            section.property: "group"
+                                            section.criteria: ViewSection.FullString
+                                            section.delegate: Item {
+                                                required property string section
+                                                width: keysView.width; height: window.s(32)
                                                 Text {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; elide: Text.ElideRight
-                                                    text: kbr.modelData.label
-                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text
+                                                    anchors.left: parent.left; anchors.leftMargin: window.s(12); anchors.bottom: parent.bottom; anchors.bottomMargin: window.s(6)
+                                                    text: (section === "" ? "ADDED BY YOU" : section.toUpperCase())
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
                                                 }
-                                                Rectangle {
-                                                    visible: kbr.modelData.changed === true || kbr.modelData.custom === true || kbr.modelData.off === true
-                                                    implicitWidth: ktag.implicitWidth + window.s(12); implicitHeight: window.s(18); radius: height / 2
-                                                    color: window.alpha(kbr.modelData.off ? window.overlay1 : window.peach, 0.2)
-                                                    Text { id: ktag; anchors.centerIn: parent; text: kbr.modelData.off ? "off" : (kbr.modelData.custom ? "yours" : "changed"); font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: kbr.modelData.off ? window.subtext0 : window.peach }
-                                                }
-                                                Row {
-                                                    spacing: window.s(4)
-                                                    Repeater {
-                                                        model: (kbr.modelData.mods === "" ? [] : kbr.modelData.mods.split(" ").map(m => m === "SUPER" ? "Super" : m.charAt(0) + m.slice(1).toLowerCase())).concat([kbr.modelData.keyLabel])
-                                                        delegate: Rectangle {
-                                                            id: kc
-                                                            required property var modelData
-                                                            height: window.s(24); width: Math.max(height, kcT.implicitWidth + window.s(14)); radius: window.s(7)
-                                                            color: window.alpha(window.base, 0.8)
-                                                            border.width: 1; border.color: window.alpha(window.text, 0.12)
-                                                            Text { id: kcT; anchors.centerIn: parent; text: kc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.subtext1 }
+                                            }
+                                            delegate: Rectangle {
+                                                id: kbr
+                                                required property var modelData
+                                                width: keysView.width - window.s(8); height: window.s(44); radius: window.s(10)
+                                                color: kbrMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                                opacity: kbr.modelData.off ? 0.5 : 1
+                                                MouseArea { id: kbrMa; anchors.fill: parent; hoverEnabled: true }
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(8)
+                                                    spacing: window.s(10)
+                                                    Text {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; elide: Text.ElideRight
+                                                        text: kbr.modelData.label
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text
+                                                    }
+                                                    Rectangle {
+                                                        visible: kbr.modelData.changed === true || kbr.modelData.custom === true || kbr.modelData.off === true
+                                                        implicitWidth: ktag.implicitWidth + window.s(12); implicitHeight: window.s(18); radius: height / 2
+                                                        color: window.alpha(kbr.modelData.off ? window.overlay1 : window.peach, 0.2)
+                                                        Text { id: ktag; anchors.centerIn: parent; text: kbr.modelData.off ? "off" : (kbr.modelData.custom ? "yours" : "changed"); font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: kbr.modelData.off ? window.subtext0 : window.peach }
+                                                    }
+                                                    Row {
+                                                        spacing: window.s(4)
+                                                        Repeater {
+                                                            model: (kbr.modelData.mods === "" ? [] : kbr.modelData.mods.split(" ").map(m => m === "SUPER" ? "Super" : m.charAt(0) + m.slice(1).toLowerCase())).concat([kbr.modelData.keyLabel])
+                                                            delegate: Rectangle {
+                                                                id: kc
+                                                                required property var modelData
+                                                                height: window.s(24); width: Math.max(height, kcT.implicitWidth + window.s(14)); radius: window.s(7)
+                                                                color: window.alpha(window.base, 0.8)
+                                                                border.width: 1; border.color: window.alpha(window.text, 0.12)
+                                                                Text { id: kcT; anchors.centerIn: parent; text: kc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.subtext1 }
+                                                            }
+                                                        }
+                                                    }
+                                                    Btn { icon: window.iEdit; tint: window.overlay1; implicitWidth: window.s(32); enabled: !kbr.modelData.off; onClicked: window.startKeyEdit(kbr.modelData) }
+                                                    Btn {
+                                                        implicitWidth: window.s(32)
+                                                        icon: kbr.modelData.custom ? window.iClose : (kbr.modelData.off || kbr.modelData.changed ? window.iRestore : window.iPower)
+                                                        tint: kbr.modelData.custom || !(kbr.modelData.off || kbr.modelData.changed) ? window.red : window.green
+                                                        onClicked: {
+                                                            if (kbr.modelData.custom) window.keyAction(["remove", kbr.modelData.id], "Shortcut removed");
+                                                            else if (kbr.modelData.off || kbr.modelData.changed) window.keyAction(["on", kbr.modelData.from || kbr.modelData.id], "Back to the original keys");
+                                                            else window.keyAction(["off", kbr.modelData.id], "Shortcut turned off");
                                                         }
                                                     }
                                                 }
-                                                Btn { icon: window.iEdit; tint: window.overlay1; implicitWidth: window.s(32); enabled: !kbr.modelData.off; onClicked: window.startKeyEdit(kbr.modelData) }
-                                                Btn {
-                                                    implicitWidth: window.s(32)
-                                                    icon: kbr.modelData.custom ? window.iClose : (kbr.modelData.off || kbr.modelData.changed ? window.iRestore : window.iPower)
-                                                    tint: kbr.modelData.custom || !(kbr.modelData.off || kbr.modelData.changed) ? window.red : window.green
-                                                    onClicked: {
-                                                        if (kbr.modelData.custom) window.keyAction(["remove", kbr.modelData.id], "Shortcut removed");
-                                                        else if (kbr.modelData.off || kbr.modelData.changed) window.keyAction(["on", kbr.modelData.from || kbr.modelData.id], "Back to the original keys");
-                                                        else window.keyAction(["off", kbr.modelData.id], "Shortcut turned off");
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Flickable {
+                                    id: kbRightFlick
+                                    Layout.preferredWidth: window.s(400)
+                                    Layout.maximumWidth: window.s(400)
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: kbRight.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: kbRight
+                                        width: kbRightFlick.width - window.s(4)
+                                        spacing: window.s(14)
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Keyboard layouts"
+                                            icon: window.iKeyboard
+                                            tint: window.blue
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: window.layoutCodes
+                                                    delegate: Rectangle {
+                                                        id: lc
+                                                        required property var modelData
+                                                        height: window.s(32); width: lcRow.implicitWidth + window.s(20); radius: height / 2
+                                                        color: window.alpha(window.blue, 0.18)
+                                                        Row {
+                                                            id: lcRow; anchors.centerIn: parent; spacing: window.s(8)
+                                                            Text { text: lc.modelData.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.blue; anchors.verticalCenter: parent.verticalCenter }
+                                                            Text { text: window.layoutName(lc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.text; anchors.verticalCenter: parent.verticalCenter }
+                                                            Text {
+                                                                visible: window.layoutCodes.length > 1
+                                                                text: "×"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: lcx.containsMouse ? window.red : window.overlay1
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                MouseArea { id: lcx; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(lc.modelData) }
+                                                            }
+                                                        }
                                                     }
+                                                }
+                                            }
+                                            Field {
+                                                Layout.fillWidth: true
+                                                icon: window.iSearch
+                                                placeholder: "Add a layout… (german, spanish)"
+                                                text: window.layoutQuery
+                                                onTextChanged: window.layoutQuery = text
+                                            }
+                                            Repeater {
+                                                model: window.layoutQuery.trim().length < 2 ? [] : window.layoutsAll.filter(l => (l.name + " " + l.code).toLowerCase().indexOf(window.layoutQuery.trim().toLowerCase()) !== -1).slice(0, 5)
+                                                delegate: Rectangle {
+                                                    id: lr
+                                                    required property var modelData
+                                                    Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
+                                                    color: lrMa.containsMouse ? window.alpha(window.blue, 0.15) : "transparent"
+                                                    RowLayout {
+                                                        anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
+                                                        Text { text: lr.modelData.code.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.blue; Layout.preferredWidth: window.s(36) }
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: lr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.text }
+                                                        Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.blue }
+                                                    }
+                                                    MouseArea { id: lrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.addLayout(lr.modelData.code) }
+                                                }
+                                            }
+                                            SettingRow {
+                                                visible: window.layoutCodes.length > 1
+                                                label: "Switch with"
+                                                Segmented {
+                                                    tint: window.blue
+                                                    options: [{ key: "alt_shift", label: "Alt+Shift" }, { key: "ctrl_shift", label: "Ctrl+Shift" }, { key: "caps", label: "Caps" }]
+                                                    current: window.input["switch"]
+                                                    onPicked: key => window.setInput("switch", key)
+                                                }
+                                            }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Language"
+                                            icon: window.iGlobe
+                                            tint: window.pink
+                                            subtitle: "Apps and menus in your language (Sakura's own settings stay in English for now), and typing Japanese, Chinese, Korean or Vietnamese. These need Apply."
+
+                                            Rectangle {
+                                                visible: window.imeMissing.length > 0
+                                                Layout.fillWidth: true
+                                                implicitHeight: imeTip.implicitHeight + window.s(18); radius: window.s(10)
+                                                color: window.alpha(window.peach, 0.12); border.width: 1; border.color: window.alpha(window.peach, 0.35)
+                                                Text {
+                                                    id: imeTip
+                                                    anchors.fill: parent; anchors.margins: window.s(9)
+                                                    wrapMode: Text.WordWrap
+                                                    text: "The " + window.imeMissing.map(m => m.label.split(" ")[0]).join(" / ") + " keyboard layout only changes a few keys. To type actual "
+                                                          + window.imeMissing.map(m => m.native).join(" / ") + " characters, turn it on below."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
+                                                }
+                                            }
+
+                                            Text { text: "SYSTEM LANGUAGE"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(6)
+                                                Repeater {
+                                                    model: window.localeList
+                                                    delegate: Rectangle {
+                                                        id: loc
+                                                        required property var modelData
+                                                        readonly property bool sel: String(window.language.locale || "en_US.UTF-8").indexOf(modelData[0]) === 0
+                                                        height: window.s(30); width: locT.implicitWidth + window.s(20); radius: height / 2
+                                                        color: sel ? window.alpha(window.pink, 0.22) : (locMa.containsMouse ? window.alpha(window.surface1, 0.6) : window.alpha(window.surface0, 0.5))
+                                                        border.width: 1; border.color: sel ? window.alpha(window.pink, 0.6) : "transparent"
+                                                        Text { id: locT; anchors.centerIn: parent; text: loc.modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: loc.sel ? Font.Black : Font.Normal; color: loc.sel ? window.pink : window.text }
+                                                        MouseArea { id: locMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!loc.sel) window.setLocale(loc.modelData[0], loc.modelData[1]) }
+                                                    }
+                                                }
+                                            }
+
+                                            Text { Layout.topMargin: window.s(6); text: "TYPE IN"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Repeater {
+                                                model: window.imeList
+                                                delegate: SettingRow {
+                                                    required property var modelData
+                                                    label: modelData.label + "  " + modelData.native
+                                                    sub: (window.language.ime || []).indexOf(modelData.key) !== -1 ? "Switch to it with Ctrl + Space" : ""
+                                                    Toggle { checked: (window.language.ime || []).indexOf(modelData.key) !== -1; onToggled: on => window.setIme(modelData.key, on) }
+                                                }
+                                            }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Typing"
+                                            icon: window.iKeyboard
+                                            tint: window.mauve
+                                            SettingRow { label: "Repeat delay"; sub: "How long to hold a key before it repeats"; Stepper { value: window.input.repeat_delay || 600; from: 150; to: 1000; stepSize: 50; suffix: "ms"; onMoved: v => window.setInput("repeat_delay", v) } }
+                                            SettingRow { label: "Repeat speed"; sub: "Letters per second while held"; Stepper { value: window.input.repeat_rate || 25; from: 10; to: 80; stepSize: 5; onMoved: v => window.setInput("repeat_rate", v) } }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Mouse & touchpad"
+                                            icon: window.iMouse
+                                            tint: window.peach
+                                            SettingRow { label: "Pointer speed"; Stepper { value: window.input.sensitivity || 0; from: -100; to: 100; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("sensitivity", v) } }
+                                            SettingRow { label: "Acceleration"; sub: "Faster moves go further"; Toggle { checked: window.input.accel === true; onToggled: on => window.setInput("accel", on) } }
+                                            SettingRow { label: "Natural scrolling"; sub: "Touchpad scrolls like a phone"; Toggle { checked: window.input.natural_scroll === true; onToggled: on => window.setInput("natural_scroll", on) } }
+                                            SettingRow { label: "Tap to click"; Toggle { checked: window.input.tap_to_click !== false; onToggled: on => window.setInput("tap_to_click", on) } }
+                                            SettingRow { label: "Ignore touchpad while typing"; Toggle { checked: window.input.dwt !== false; onToggled: on => window.setInput("dwt", on) } }
+                                            SettingRow { label: "Scroll speed"; Stepper { value: window.input.scroll_factor || 100; from: 20; to: 300; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("scroll_factor", v) } }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Open at login"
+                                            icon: window.iRocket
+                                            tint: window.green
+                                            subtitle: "Apps that start by themselves when you log in."
+                                            Repeater {
+                                                model: window.startupList
+                                                delegate: RowLayout {
+                                                    id: su
+                                                    required property var modelData
+                                                    required property int index
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(10)
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                                                        Text { text: su.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: su.modelData.cmd; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                    }
+                                                    Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); onClicked: window.startupRemove(su.index) }
+                                                }
+                                            }
+                                            Field {
+                                                Layout.fillWidth: true
+                                                icon: window.iSearch
+                                                placeholder: "Add an app… (discord, steam)"
+                                                text: window.startupQuery
+                                                onTextChanged: window.startupQuery = text
+                                                onAccepted: { let m = window.appMatches(text, 1); if (m.length) window.startupAdd(m[0].cmd, m[0].name); else if (text.trim() !== "") window.startupAdd(text.trim(), ""); }
+                                            }
+                                            Repeater {
+                                                model: window.appMatches(window.startupQuery, 5)
+                                                delegate: Rectangle {
+                                                    id: sa
+                                                    required property var modelData
+                                                    Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
+                                                    color: saMa.containsMouse ? window.alpha(window.green, 0.15) : "transparent"
+                                                    RowLayout {
+                                                        anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: sa.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                        Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.green }
+                                                    }
+                                                    MouseArea { id: saMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.startupAdd(sa.modelData.cmd, sa.modelData.name) }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            Flickable {
-                                id: kbRightFlick
-                                Layout.preferredWidth: window.s(400)
-                                Layout.maximumWidth: window.s(400)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: kbRight.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: kbRight
-                                    width: kbRightFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Keyboard layouts"
-                                        icon: window.iKeyboard
-                                        tint: window.blue
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: window.layoutCodes
-                                                delegate: Rectangle {
-                                                    id: lc
-                                                    required property var modelData
-                                                    height: window.s(32); width: lcRow.implicitWidth + window.s(20); radius: height / 2
-                                                    color: window.alpha(window.blue, 0.18)
-                                                    Row {
-                                                        id: lcRow; anchors.centerIn: parent; spacing: window.s(8)
-                                                        Text { text: lc.modelData.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.blue; anchors.verticalCenter: parent.verticalCenter }
-                                                        Text { text: window.layoutName(lc.modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.text; anchors.verticalCenter: parent.verticalCenter }
-                                                        Text {
-                                                            visible: window.layoutCodes.length > 1
-                                                            text: "×"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: lcx.containsMouse ? window.red : window.overlay1
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            MouseArea { id: lcx; anchors.fill: parent; anchors.margins: -window.s(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(lc.modelData) }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Field {
-                                            Layout.fillWidth: true
-                                            icon: window.iSearch
-                                            placeholder: "Add a layout… (german, spanish)"
-                                            text: window.layoutQuery
-                                            onTextChanged: window.layoutQuery = text
-                                        }
-                                        Repeater {
-                                            model: window.layoutQuery.trim().length < 2 ? [] : window.layoutsAll.filter(l => (l.name + " " + l.code).toLowerCase().indexOf(window.layoutQuery.trim().toLowerCase()) !== -1).slice(0, 5)
-                                            delegate: Rectangle {
-                                                id: lr
-                                                required property var modelData
-                                                Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
-                                                color: lrMa.containsMouse ? window.alpha(window.blue, 0.15) : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
-                                                    Text { text: lr.modelData.code.toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.blue; Layout.preferredWidth: window.s(36) }
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: lr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.text }
-                                                    Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.blue }
-                                                }
-                                                MouseArea { id: lrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.addLayout(lr.modelData.code) }
-                                            }
-                                        }
-                                        SettingRow {
-                                            visible: window.layoutCodes.length > 1
-                                            label: "Switch with"
-                                            Segmented {
-                                                tint: window.blue
-                                                options: [{ key: "alt_shift", label: "Alt+Shift" }, { key: "ctrl_shift", label: "Ctrl+Shift" }, { key: "caps", label: "Caps" }]
-                                                current: window.input["switch"]
-                                                onPicked: key => window.setInput("switch", key)
-                                            }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Language"
-                                        icon: window.iGlobe
-                                        tint: window.pink
-                                        subtitle: "Apps and menus in your language (Sakura's own settings stay in English for now), and typing Japanese, Chinese, Korean or Vietnamese. These need Apply."
-
-                                        Rectangle {
-                                            visible: window.imeMissing.length > 0
-                                            Layout.fillWidth: true
-                                            implicitHeight: imeTip.implicitHeight + window.s(18); radius: window.s(10)
-                                            color: window.alpha(window.peach, 0.12); border.width: 1; border.color: window.alpha(window.peach, 0.35)
-                                            Text {
-                                                id: imeTip
-                                                anchors.fill: parent; anchors.margins: window.s(9)
-                                                wrapMode: Text.WordWrap
-                                                text: "The " + window.imeMissing.map(m => m.label.split(" ")[0]).join(" / ") + " keyboard layout only changes a few keys. To type actual "
-                                                      + window.imeMissing.map(m => m.native).join(" / ") + " characters, turn it on below."
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.peach
-                                            }
-                                        }
-
-                                        Text { text: "SYSTEM LANGUAGE"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(6)
-                                            Repeater {
-                                                model: window.localeList
-                                                delegate: Rectangle {
-                                                    id: loc
-                                                    required property var modelData
-                                                    readonly property bool sel: String(window.language.locale || "en_US.UTF-8").indexOf(modelData[0]) === 0
-                                                    height: window.s(30); width: locT.implicitWidth + window.s(20); radius: height / 2
-                                                    color: sel ? window.alpha(window.pink, 0.22) : (locMa.containsMouse ? window.alpha(window.surface1, 0.6) : window.alpha(window.surface0, 0.5))
-                                                    border.width: 1; border.color: sel ? window.alpha(window.pink, 0.6) : "transparent"
-                                                    Text { id: locT; anchors.centerIn: parent; text: loc.modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: loc.sel ? Font.Black : Font.Normal; color: loc.sel ? window.pink : window.text }
-                                                    MouseArea { id: locMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!loc.sel) window.setLocale(loc.modelData[0], loc.modelData[1]) }
-                                                }
-                                            }
-                                        }
-
-                                        Text { Layout.topMargin: window.s(6); text: "TYPE IN"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                        Repeater {
-                                            model: window.imeList
-                                            delegate: SettingRow {
-                                                required property var modelData
-                                                label: modelData.label + "  " + modelData.native
-                                                sub: (window.language.ime || []).indexOf(modelData.key) !== -1 ? "Switch to it with Ctrl + Space" : ""
-                                                Toggle { checked: (window.language.ime || []).indexOf(modelData.key) !== -1; onToggled: on => window.setIme(modelData.key, on) }
-                                            }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Typing"
-                                        icon: window.iKeyboard
-                                        tint: window.mauve
-                                        SettingRow { label: "Repeat delay"; sub: "How long to hold a key before it repeats"; Stepper { value: window.input.repeat_delay || 600; from: 150; to: 1000; stepSize: 50; suffix: "ms"; onMoved: v => window.setInput("repeat_delay", v) } }
-                                        SettingRow { label: "Repeat speed"; sub: "Letters per second while held"; Stepper { value: window.input.repeat_rate || 25; from: 10; to: 80; stepSize: 5; onMoved: v => window.setInput("repeat_rate", v) } }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Mouse & touchpad"
-                                        icon: window.iMouse
-                                        tint: window.peach
-                                        SettingRow { label: "Pointer speed"; Stepper { value: window.input.sensitivity || 0; from: -100; to: 100; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("sensitivity", v) } }
-                                        SettingRow { label: "Acceleration"; sub: "Faster moves go further"; Toggle { checked: window.input.accel === true; onToggled: on => window.setInput("accel", on) } }
-                                        SettingRow { label: "Natural scrolling"; sub: "Touchpad scrolls like a phone"; Toggle { checked: window.input.natural_scroll === true; onToggled: on => window.setInput("natural_scroll", on) } }
-                                        SettingRow { label: "Tap to click"; Toggle { checked: window.input.tap_to_click !== false; onToggled: on => window.setInput("tap_to_click", on) } }
-                                        SettingRow { label: "Ignore touchpad while typing"; Toggle { checked: window.input.dwt !== false; onToggled: on => window.setInput("dwt", on) } }
-                                        SettingRow { label: "Scroll speed"; Stepper { value: window.input.scroll_factor || 100; from: 20; to: 300; stepSize: 10; suffix: "%"; onMoved: v => window.setInput("scroll_factor", v) } }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Open at login"
-                                        icon: window.iRocket
-                                        tint: window.green
-                                        subtitle: "Apps that start by themselves when you log in."
-                                        Repeater {
-                                            model: window.startupList
-                                            delegate: RowLayout {
-                                                id: su
-                                                required property var modelData
-                                                required property int index
-                                                Layout.fillWidth: true
-                                                spacing: window.s(10)
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
-                                                    Text { text: su.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: su.modelData.cmd; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                }
-                                                Btn { icon: window.iClose; tint: window.red; implicitWidth: window.s(32); onClicked: window.startupRemove(su.index) }
-                                            }
-                                        }
-                                        Field {
-                                            Layout.fillWidth: true
-                                            icon: window.iSearch
-                                            placeholder: "Add an app… (discord, steam)"
-                                            text: window.startupQuery
-                                            onTextChanged: window.startupQuery = text
-                                            onAccepted: { let m = window.appMatches(text, 1); if (m.length) window.startupAdd(m[0].cmd, m[0].name); else if (text.trim() !== "") window.startupAdd(text.trim(), ""); }
-                                        }
-                                        Repeater {
-                                            model: window.appMatches(window.startupQuery, 5)
-                                            delegate: Rectangle {
-                                                id: sa
-                                                required property var modelData
-                                                Layout.fillWidth: true; implicitHeight: window.s(34); radius: window.s(9)
-                                                color: saMa.containsMouse ? window.alpha(window.green, 0.15) : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: sa.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
-                                                    Text { text: window.iPlus; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: window.green }
-                                                }
-                                                MouseArea { id: saMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.startupAdd(sa.modelData.cmd, sa.modelData.name) }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // DISPLAY & POWER
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pDisplay
+                            active: window.tab === window.pDisplay
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pDisplay
 
-                            Flickable {
-                                id: dpLeftFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: dpLeft.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Flickable {
+                                    id: dpLeftFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: dpLeft.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                ColumnLayout {
-                                    id: dpLeft
-                                    width: dpLeftFlick.width - window.s(4)
-                                    spacing: window.s(14)
+                                    ColumnLayout {
+                                        id: dpLeft
+                                        width: dpLeftFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    // keep-or-undo banner
-                                    Rectangle {
-                                        visible: window.pendingLeft > 0
-                                        Layout.fillWidth: true
-                                        implicitHeight: window.s(64)
-                                        radius: window.s(14)
-                                        color: window.alpha(window.yellow, 0.14)
-                                        border.width: 1; border.color: window.alpha(window.yellow, 0.45)
-                                        RowLayout {
-                                            anchors.fill: parent; anchors.margins: window.s(14)
-                                            spacing: window.s(10)
-                                            ColumnLayout {
-                                                Layout.fillWidth: true; spacing: 0
-                                                Text { text: "Keep these screen settings?"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                                Text { text: "Going back in " + window.pendingLeft + "s"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.yellow }
-                                            }
-                                            Btn { label: "Undo"; tint: window.overlay1; onClicked: window.displayRevert() }
-                                            Btn { primary: true; tint: window.green; label: "Keep"; icon: window.iCheck; onClicked: window.displayKeep() }
-                                        }
-                                    }
-
-                                    Repeater {
-                                        model: window.disp.monitors
-                                        delegate: Card {
-                                            id: mon
-                                            required property var modelData
-                                            readonly property var resList: {
-                                                let seen = [], out = [];
-                                                (mon.modelData.modes || []).forEach(m => { let k = m.w + "x" + m.h; if (seen.indexOf(k) === -1) { seen.push(k); out.push({ w: m.w, h: m.h, key: k }); } });
-                                                return out.slice(0, 8);
-                                            }
-                                            readonly property var rates: (mon.modelData.modes || []).filter(m => m.w === mon.modelData.width && m.h === mon.modelData.height).map(m => m.r)
+                                        // keep-or-undo banner
+                                        Rectangle {
+                                            visible: window.pendingLeft > 0
                                             Layout.fillWidth: true
-                                            title: (mon.modelData.make + " " + mon.modelData.model).trim() || mon.modelData.name
-                                            subtitle: mon.modelData.name + " · " + mon.modelData.width + "×" + mon.modelData.height + " at " + Math.round(mon.modelData.refresh) + "Hz · " + Math.round(mon.modelData.scale * 100) + "% size"
-                                            icon: window.iMonitor
-                                            tint: window.blue
+                                            implicitHeight: window.s(64)
+                                            radius: window.s(14)
+                                            color: window.alpha(window.yellow, 0.14)
+                                            border.width: 1; border.color: window.alpha(window.yellow, 0.45)
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.margins: window.s(14)
+                                                spacing: window.s(10)
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 0
+                                                    Text { text: "Keep these screen settings?"; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                    Text { text: "Going back in " + window.pendingLeft + "s"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.yellow }
+                                                }
+                                                Btn { label: "Undo"; tint: window.overlay1; onClicked: window.displayRevert() }
+                                                Btn { primary: true; tint: window.green; label: "Keep"; icon: window.iCheck; onClicked: window.displayKeep() }
+                                            }
+                                        }
 
-                                            Text { text: "RESOLUTION"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                            Flow {
-                                                Layout.fillWidth: true; spacing: window.s(6)
-                                                Repeater {
-                                                    model: mon.resList
-                                                    delegate: Rectangle {
-                                                        id: rc
-                                                        required property var modelData
-                                                        readonly property bool on: rc.modelData.w === mon.modelData.width && rc.modelData.h === mon.modelData.height
-                                                        height: window.s(30); width: rcT.implicitWidth + window.s(20); radius: height / 2
-                                                        color: rc.on ? window.blue : (rcMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
-                                                        Text { id: rcT; anchors.centerIn: parent; text: rc.modelData.w + "×" + rc.modelData.h; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rc.on ? window.crust : window.text }
-                                                        MouseArea {
-                                                            id: rcMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: { if (rc.on) return; let best = mon.modelData.modes.find(m => m.w === rc.modelData.w && m.h === rc.modelData.h); window.displaySet(mon.modelData.name, best.mode, mon.modelData.scale); }
+                                        Repeater {
+                                            model: window.disp.monitors
+                                            delegate: Card {
+                                                id: mon
+                                                required property var modelData
+                                                readonly property var resList: {
+                                                    let seen = [], out = [];
+                                                    (mon.modelData.modes || []).forEach(m => { let k = m.w + "x" + m.h; if (seen.indexOf(k) === -1) { seen.push(k); out.push({ w: m.w, h: m.h, key: k }); } });
+                                                    return out.slice(0, 8);
+                                                }
+                                                readonly property var rates: (mon.modelData.modes || []).filter(m => m.w === mon.modelData.width && m.h === mon.modelData.height).map(m => m.r)
+                                                Layout.fillWidth: true
+                                                title: (mon.modelData.make + " " + mon.modelData.model).trim() || mon.modelData.name
+                                                subtitle: mon.modelData.name + " · " + mon.modelData.width + "×" + mon.modelData.height + " at " + Math.round(mon.modelData.refresh) + "Hz · " + Math.round(mon.modelData.scale * 100) + "% size"
+                                                icon: window.iMonitor
+                                                tint: window.blue
+
+                                                Text { text: "RESOLUTION"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                                Flow {
+                                                    Layout.fillWidth: true; spacing: window.s(6)
+                                                    Repeater {
+                                                        model: mon.resList
+                                                        delegate: Rectangle {
+                                                            id: rc
+                                                            required property var modelData
+                                                            readonly property bool on: rc.modelData.w === mon.modelData.width && rc.modelData.h === mon.modelData.height
+                                                            height: window.s(30); width: rcT.implicitWidth + window.s(20); radius: height / 2
+                                                            color: rc.on ? window.blue : (rcMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
+                                                            Text { id: rcT; anchors.centerIn: parent; text: rc.modelData.w + "×" + rc.modelData.h; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rc.on ? window.crust : window.text }
+                                                            MouseArea {
+                                                                id: rcMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: { if (rc.on) return; let best = mon.modelData.modes.find(m => m.w === rc.modelData.w && m.h === rc.modelData.h); window.displaySet(mon.modelData.name, best.mode, mon.modelData.scale); }
+                                                            }
                                                         }
                                                     }
                                                 }
-                                            }
-                                            Text { text: "REFRESH RATE"; visible: mon.rates.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                            Flow {
-                                                visible: mon.rates.length > 1
-                                                Layout.fillWidth: true; spacing: window.s(6)
-                                                Repeater {
-                                                    model: mon.rates
-                                                    delegate: Rectangle {
-                                                        id: rr
-                                                        required property var modelData
-                                                        readonly property bool on: Math.abs(rr.modelData - mon.modelData.refresh) < 0.5
-                                                        height: window.s(30); width: rrT.implicitWidth + window.s(20); radius: height / 2
-                                                        color: rr.on ? window.blue : (rrMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
-                                                        Text { id: rrT; anchors.centerIn: parent; text: Math.round(rr.modelData) + " Hz"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rr.on ? window.crust : window.text }
-                                                        MouseArea {
-                                                            id: rrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: if (!rr.on) window.displaySet(mon.modelData.name, mon.modelData.width + "x" + mon.modelData.height + "@" + rr.modelData, mon.modelData.scale)
+                                                Text { text: "REFRESH RATE"; visible: mon.rates.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                                Flow {
+                                                    visible: mon.rates.length > 1
+                                                    Layout.fillWidth: true; spacing: window.s(6)
+                                                    Repeater {
+                                                        model: mon.rates
+                                                        delegate: Rectangle {
+                                                            id: rr
+                                                            required property var modelData
+                                                            readonly property bool on: Math.abs(rr.modelData - mon.modelData.refresh) < 0.5
+                                                            height: window.s(30); width: rrT.implicitWidth + window.s(20); radius: height / 2
+                                                            color: rr.on ? window.blue : (rrMa.containsMouse ? window.alpha(window.blue, 0.2) : window.alpha(window.surface1, 0.55))
+                                                            Text { id: rrT; anchors.centerIn: parent; text: Math.round(rr.modelData) + " Hz"; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: rr.on ? window.crust : window.text }
+                                                            MouseArea {
+                                                                id: rrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: if (!rr.on) window.displaySet(mon.modelData.name, mon.modelData.width + "x" + mon.modelData.height + "@" + rr.modelData, mon.modelData.scale)
+                                                            }
                                                         }
                                                     }
+                                                }
+                                                SettingRow {
+                                                    label: "Size of everything"
+                                                    sub: "Bigger is easier to read, smaller fits more"
+                                                    Segmented {
+                                                        tint: window.blue
+                                                        options: [{ key: "1", label: "100%" }, { key: "1.25", label: "125%" }, { key: "1.5", label: "150%" }, { key: "1.75", label: "175%" }, { key: "2", label: "200%" }]
+                                                        current: String(Math.round(mon.modelData.scale * 100) / 100)
+                                                        onPicked: key => window.displaySet(mon.modelData.name, "same", key)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            label: (window.disp.monitors || []).length > 1 ? "Arrange your screens" : "Screen arranger"
+                                            icon: window.iMonitor; tint: window.blue
+                                            onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle monitors"])
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Brightness & night light"
+                                            icon: window.iSun
+                                            tint: window.yellow
+                                            SettingRow {
+                                                visible: window.disp.brightness >= 0
+                                                label: "Brightness"
+                                                Stepper {
+                                                    value: window.disp.brightness; from: 5; to: 100; stepSize: 5; suffix: "%"
+                                                    onMoved: v => { let d = Object.assign({}, window.disp); d.brightness = v; window.disp = d; window.enqueue(["sakura", "display", "brightness", String(v)], null); }
                                                 }
                                             }
                                             SettingRow {
-                                                label: "Size of everything"
-                                                sub: "Bigger is easier to read, smaller fits more"
-                                                Segmented {
-                                                    tint: window.blue
-                                                    options: [{ key: "1", label: "100%" }, { key: "1.25", label: "125%" }, { key: "1.5", label: "150%" }, { key: "1.75", label: "175%" }, { key: "2", label: "200%" }]
-                                                    current: String(Math.round(mon.modelData.scale * 100) / 100)
-                                                    onPicked: key => window.displaySet(mon.modelData.name, "same", key)
+                                                label: "Night light"
+                                                sub: window.disp.night.available === false ? "Apply your changes once to turn this on" : "Warmer colors that are easier on your eyes at night"
+                                                Toggle {
+                                                    enabled: window.disp.night.available !== false
+                                                    checked: window.disp.night.on === true
+                                                    onToggled: on => window.nightAction([on ? "on" : "off"], d => { d.night.on = on; return d; })
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: "Warmth"
+                                                sub: "Lower is warmer"
+                                                Stepper {
+                                                    enabled: window.disp.night.on === true
+                                                    value: window.disp.night.temp || 4500; from: 2500; to: 6000; stepSize: 250; suffix: "K"
+                                                    onMoved: v => window.nightAction(["temp", String(v)], d => { d.night.temp = v; return d; })
                                                 }
                                             }
                                         }
                                     }
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        label: (window.disp.monitors || []).length > 1 ? "Arrange your screens" : "Screen arranger"
-                                        icon: window.iMonitor; tint: window.blue
-                                        onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle monitors"])
-                                    }
+                                }
 
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Brightness & night light"
-                                        icon: window.iSun
-                                        tint: window.yellow
-                                        SettingRow {
-                                            visible: window.disp.brightness >= 0
-                                            label: "Brightness"
-                                            Stepper {
-                                                value: window.disp.brightness; from: 5; to: 100; stepSize: 5; suffix: "%"
-                                                onMoved: v => { let d = Object.assign({}, window.disp); d.brightness = v; window.disp = d; window.enqueue(["sakura", "display", "brightness", String(v)], null); }
+                                Flickable {
+                                    id: dpRightFlick
+                                    Layout.preferredWidth: window.s(400)
+                                    Layout.maximumWidth: window.s(400)
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: dpRight.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: dpRight
+                                        width: dpRightFlick.width - window.s(4)
+                                        spacing: window.s(14)
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Gaming Mode"
+                                            icon: window.iGame
+                                            tint: window.red
+                                            SettingRow {
+                                                label: window.gaming ? "On" : "Off"
+                                                sub: "Also on Super+G and in the battery center"
+                                                Toggle { checked: window.gaming; onToggled: on => window.setGaming(on) }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Performance power mode · no animations, blur or shadows · lower input lag · notifications quiet · screen won't lock or sleep. Turning it off puts everything back."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0
                                             }
                                         }
-                                        SettingRow {
-                                            label: "Night light"
-                                            sub: window.disp.night.available === false ? "Apply your changes once to turn this on" : "Warmer colors that are easier on your eyes at night"
-                                            Toggle {
-                                                enabled: window.disp.night.available !== false
-                                                checked: window.disp.night.on === true
-                                                onToggled: on => window.nightAction([on ? "on" : "off"], d => { d.night.on = on; return d; })
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Power mode"
+                                            icon: window.iPower
+                                            tint: window.green
+                                            visible: (window.power.profiles || []).length > 0
+                                            Segmented {
+                                                tint: window.green
+                                                options: (window.power.profiles || []).map(p => ({ key: p, label: p === "power-saver" ? "Battery saver" : (p === "balanced" ? "Balanced" : "Performance") }))
+                                                current: window.power.profile || ""
+                                                onPicked: key => window.powerAction(["profile", key], "", p => { p.profile = key; return p; })
                                             }
                                         }
-                                        SettingRow {
-                                            label: "Warmth"
-                                            sub: "Lower is warmer"
-                                            Stepper {
-                                                enabled: window.disp.night.on === true
-                                                value: window.disp.night.temp || 4500; from: 2500; to: 6000; stepSize: 250; suffix: "K"
-                                                onMoved: v => window.nightAction(["temp", String(v)], d => { d.night.temp = v; return d; })
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Battery"
+                                            icon: window.iBattery
+                                            tint: window.teal
+                                            visible: window.power.battery !== null && window.power.battery !== undefined
+                                            Text {
+                                                text: window.power.battery ? (window.power.battery.percent + "% · " + window.power.battery.status) : ""
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                            }
+                                            SettingRow {
+                                                visible: window.power.canLimit === true
+                                                label: "Stop charging at"
+                                                sub: "80% keeps the battery healthy for more years"
+                                                Segmented {
+                                                    tint: window.teal
+                                                    options: [{ key: "60", label: "60%" }, { key: "80", label: "80%" }, { key: "100", label: "100%" }]
+                                                    current: String(window.power.chargeLimit || 100)
+                                                    onPicked: key => window.powerAction(["charge-limit", key], "Charging stops at " + key + "%", p => { p.chargeLimit = Number(key); return p; })
+                                                }
+                                            }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "When you step away"
+                                            icon: window.iClock
+                                            tint: window.mauve
+                                            SettingRow { label: "Lock the screen after"; Stepper { value: window.power.idle.lock; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "lock", String(v)], "", p => { p.idle.lock = v; return p; }) } }
+                                            SettingRow { label: "Turn the screen off after"; Stepper { value: window.power.idle.screen; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "screen", String(v)], "", p => { p.idle.screen = v; return p; }) } }
+                                            SettingRow { label: "Go to sleep after"; Stepper { value: window.power.idle.sleep; from: 0; to: 240; stepSize: 5; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "sleep", String(v)], "", p => { p.idle.sleep = v; return p; }) } }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Closing the lid"
+                                            icon: window.iLaptop
+                                            tint: window.peach
+                                            Segmented {
+                                                tint: window.peach
+                                                options: [{ key: "suspend", label: "Sleep" }, { key: "lock", label: "Just lock" }, { key: "ignore", label: "Nothing" }]
+                                                current: window.power.lid || "suspend"
+                                                onPicked: key => window.powerAction(["lid", key], key === "suspend" ? "Closing the lid: sleep" : (key === "lock" ? "Closing the lid: lock" : "Closing the lid: nothing"), p => { p.lid = key; return p; })
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            Flickable {
-                                id: dpRightFlick
-                                Layout.preferredWidth: window.s(400)
-                                Layout.maximumWidth: window.s(400)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: dpRight.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: dpRight
-                                    width: dpRightFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Gaming Mode"
-                                        icon: window.iGame
-                                        tint: window.red
-                                        SettingRow {
-                                            label: window.gaming ? "On" : "Off"
-                                            sub: "Also on Super+G and in the battery center"
-                                            Toggle { checked: window.gaming; onToggled: on => window.setGaming(on) }
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Performance power mode · no animations, blur or shadows · lower input lag · notifications quiet · screen won't lock or sleep. Turning it off puts everything back."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Power mode"
-                                        icon: window.iPower
-                                        tint: window.green
-                                        visible: (window.power.profiles || []).length > 0
-                                        Segmented {
-                                            tint: window.green
-                                            options: (window.power.profiles || []).map(p => ({ key: p, label: p === "power-saver" ? "Battery saver" : (p === "balanced" ? "Balanced" : "Performance") }))
-                                            current: window.power.profile || ""
-                                            onPicked: key => window.powerAction(["profile", key], "", p => { p.profile = key; return p; })
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Battery"
-                                        icon: window.iBattery
-                                        tint: window.teal
-                                        visible: window.power.battery !== null && window.power.battery !== undefined
-                                        Text {
-                                            text: window.power.battery ? (window.power.battery.percent + "% · " + window.power.battery.status) : ""
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
-                                        }
-                                        SettingRow {
-                                            visible: window.power.canLimit === true
-                                            label: "Stop charging at"
-                                            sub: "80% keeps the battery healthy for more years"
-                                            Segmented {
-                                                tint: window.teal
-                                                options: [{ key: "60", label: "60%" }, { key: "80", label: "80%" }, { key: "100", label: "100%" }]
-                                                current: String(window.power.chargeLimit || 100)
-                                                onPicked: key => window.powerAction(["charge-limit", key], "Charging stops at " + key + "%", p => { p.chargeLimit = Number(key); return p; })
-                                            }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "When you step away"
-                                        icon: window.iClock
-                                        tint: window.mauve
-                                        SettingRow { label: "Lock the screen after"; Stepper { value: window.power.idle.lock; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "lock", String(v)], "", p => { p.idle.lock = v; return p; }) } }
-                                        SettingRow { label: "Turn the screen off after"; Stepper { value: window.power.idle.screen; from: 0; to: 120; stepSize: 1; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "screen", String(v)], "", p => { p.idle.screen = v; return p; }) } }
-                                        SettingRow { label: "Go to sleep after"; Stepper { value: window.power.idle.sleep; from: 0; to: 240; stepSize: 5; suffix: " min"; zeroLabel: "Never"; onMoved: v => window.powerAction(["idle", "sleep", String(v)], "", p => { p.idle.sleep = v; return p; }) } }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Closing the lid"
-                                        icon: window.iLaptop
-                                        tint: window.peach
-                                        Segmented {
-                                            tint: window.peach
-                                            options: [{ key: "suspend", label: "Sleep" }, { key: "lock", label: "Just lock" }, { key: "ignore", label: "Nothing" }]
-                                            current: window.power.lid || "suspend"
-                                            onPicked: key => window.powerAction(["lid", key], key === "suspend" ? "Closing the lid: sleep" : (key === "lock" ? "Closing the lid: lock" : "Closing the lid: nothing"), p => { p.lid = key; return p; })
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // PHONE LINK
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pPhone
+                            active: window.tab === window.pPhone
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pPhone
 
-                            Flickable {
-                                id: phLeftFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: phLeft.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Flickable {
+                                    id: phLeftFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: phLeft.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                ColumnLayout {
-                                    id: phLeft
-                                    width: phLeftFlick.width - window.s(4)
-                                    spacing: window.s(14)
+                                    ColumnLayout {
+                                        id: phLeft
+                                        width: phLeftFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    // not set up yet
-                                    Rectangle {
-                                        visible: !window.phone.installed
-                                        Layout.fillWidth: true
-                                        implicitHeight: phHero.implicitHeight + window.s(44)
-                                        radius: window.s(20)
-                                        gradient: Gradient {
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0; color: window.alpha(window.pink, 0.16) }
-                                            GradientStop { position: 1; color: window.alpha(window.surface0, 0.35) }
-                                        }
-                                        border.width: 1; border.color: window.alpha(window.pink, 0.25)
-                                        ColumnLayout {
-                                            id: phHero
-                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                            anchors.margins: window.s(22)
-                                            spacing: window.s(12)
-                                            Text { text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(44); color: window.pink }
-                                            Text { text: "Your phone, on your laptop"; font.family: "JetBrains Mono"; font.pixelSize: window.s(20); font.weight: Font.Black; color: window.text }
-                                            Text {
-                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                text: "See your phone's notifications here, share the clipboard, send files both ways and make your phone ring when you lose it. Works over your Wi-Fi with the free KDE Connect app."
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
-                                            }
-                                            Repeater {
-                                                model: ["Install KDE Connect on your phone (Play Store, F-Droid or the App Store)",
-                                                        "Make sure the phone is on the same Wi-Fi as this laptop",
-                                                        "Turn on Phone Link here and press Apply, then tap Pair"]
-                                                delegate: RowLayout {
-                                                    required property string modelData
-                                                    required property int index
-                                                    Layout.fillWidth: true
-                                                    spacing: window.s(10)
-                                                    Rectangle { Layout.preferredWidth: window.s(24); Layout.preferredHeight: window.s(24); radius: width / 2; color: window.alpha(window.pink, 0.25)
-                                                                Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink } }
-                                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.text }
-                                                }
-                                            }
-                                            RowLayout {
-                                                spacing: window.s(10)
-                                                Btn {
-                                                    visible: !window.phone.wanted
-                                                    primary: true; label: "Turn on Phone Link"; icon: window.iPhone
-                                                    onClicked: window.setPhone(true)
-                                                }
-                                                Btn {
-                                                    visible: window.phone.wanted
-                                                    primary: true; label: "Apply to finish"; icon: window.iRefresh
-                                                    onClicked: window.tab = window.pSystem
-                                                }
-                                                Text {
-                                                    visible: window.phone.wanted
-                                                    text: "Turned on. It installs the next time you apply."
-                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.green
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // devices
-                                    RowLayout {
-                                        visible: window.phone.installed
-                                        Layout.fillWidth: true
-                                        Text { text: "YOUR DEVICES"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1; Layout.fillWidth: true }
-                                        Btn { label: "Look for phones"; icon: window.iRefresh; onClicked: { window.phoneAct(["refresh"], ""); } }
-                                    }
-                                    Empty {
-                                        visible: window.phone.installed && window.phone.devices.length === 0
-                                        Layout.fillWidth: true; Layout.topMargin: window.s(30)
-                                        icon: window.iPhone
-                                        title: "No phones found yet"
-                                        body: "Open KDE Connect on your phone (same Wi-Fi), then press Look for phones."
-                                    }
-                                    Repeater {
-                                        model: window.phone.installed ? window.phone.devices : []
-                                        delegate: Card {
-                                            id: dev
-                                            required property var modelData
-                                            readonly property bool live: modelData.paired && modelData.reachable
+                                        // not set up yet
+                                        Rectangle {
+                                            visible: !window.phone.installed
                                             Layout.fillWidth: true
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: window.s(14)
-                                                Rectangle {
-                                                    Layout.preferredWidth: window.s(52); Layout.preferredHeight: window.s(52); radius: width / 2
-                                                    color: window.alpha(dev.live ? window.green : window.surface2, 0.22)
-                                                    Text { anchors.centerIn: parent; text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(26); color: dev.live ? window.green : window.subtext1 }
+                                            implicitHeight: phHero.implicitHeight + window.s(44)
+                                            radius: window.s(20)
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0; color: window.alpha(window.pink, 0.16) }
+                                                GradientStop { position: 1; color: window.alpha(window.surface0, 0.35) }
+                                            }
+                                            border.width: 1; border.color: window.alpha(window.pink, 0.25)
+                                            ColumnLayout {
+                                                id: phHero
+                                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                                anchors.margins: window.s(22)
+                                                spacing: window.s(12)
+                                                Text { text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(44); color: window.pink }
+                                                Text { text: "Your phone, on your laptop"; font.family: "JetBrains Mono"; font.pixelSize: window.s(20); font.weight: Font.Black; color: window.text }
+                                                Text {
+                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                    text: "See your phone's notifications here, share the clipboard, send files both ways and make your phone ring when you lose it. Works over your Wi-Fi with the free KDE Connect app."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0
                                                 }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
-                                                    spacing: window.s(2)
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: dev.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text }
-                                                    Text {
-                                                        text: dev.live ? "Connected" : (dev.modelData.paired ? "Paired · not nearby" : "Found on your Wi-Fi · not paired")
-                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: dev.live ? window.green : window.subtext0
+                                                Repeater {
+                                                    model: ["Install KDE Connect on your phone (Play Store, F-Droid or the App Store)",
+                                                            "Make sure the phone is on the same Wi-Fi as this laptop",
+                                                            "Turn on Phone Link here and press Apply, then tap Pair"]
+                                                    delegate: RowLayout {
+                                                        required property string modelData
+                                                        required property int index
+                                                        Layout.fillWidth: true
+                                                        spacing: window.s(10)
+                                                        Rectangle { Layout.preferredWidth: window.s(24); Layout.preferredHeight: window.s(24); radius: width / 2; color: window.alpha(window.pink, 0.25)
+                                                                    Text { anchors.centerIn: parent; text: index + 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: window.pink } }
+                                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.text }
                                                     }
                                                 }
-                                                Rectangle {
-                                                    visible: dev.modelData.battery !== null
-                                                    implicitWidth: batT.implicitWidth + window.s(16); implicitHeight: window.s(26); radius: height / 2
-                                                    color: window.alpha(dev.modelData.charging ? window.green : window.surface2, 0.3)
-                                                    Text { id: batT; anchors.centerIn: parent; text: (dev.modelData.charging ? window.iBolt + " " : "") + dev.modelData.battery + "%"
-                                                           font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text }
+                                                RowLayout {
+                                                    spacing: window.s(10)
+                                                    Btn {
+                                                        visible: !window.phone.wanted
+                                                        primary: true; label: "Turn on Phone Link"; icon: window.iPhone
+                                                        onClicked: window.setPhone(true)
+                                                    }
+                                                    Btn {
+                                                        visible: window.phone.wanted
+                                                        primary: true; label: "Apply to finish"; icon: window.iRefresh
+                                                        onClicked: window.tab = window.pSystem
+                                                    }
+                                                    Text {
+                                                        visible: window.phone.wanted
+                                                        text: "Turned on. It installs the next time you apply."
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.green
+                                                    }
                                                 }
-                                                Btn { visible: !dev.modelData.paired; primary: true; label: "Pair"; onClicked: window.phoneAct(["pair", dev.modelData.id], "Check your phone to accept") }
                                             }
-                                            Flow {
-                                                visible: dev.live
+                                        }
+
+                                        // devices
+                                        RowLayout {
+                                            visible: window.phone.installed
+                                            Layout.fillWidth: true
+                                            Text { text: "YOUR DEVICES"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1; Layout.fillWidth: true }
+                                            Btn { label: "Look for phones"; icon: window.iRefresh; onClicked: { window.phoneAct(["refresh"], ""); } }
+                                        }
+                                        Empty {
+                                            visible: window.phone.installed && window.phone.devices.length === 0
+                                            Layout.fillWidth: true; Layout.topMargin: window.s(30)
+                                            icon: window.iPhone
+                                            title: "No phones found yet"
+                                            body: "Open KDE Connect on your phone (same Wi-Fi), then press Look for phones."
+                                        }
+                                        Repeater {
+                                            model: window.phone.installed ? window.phone.devices : []
+                                            delegate: Card {
+                                                id: dev
+                                                required property var modelData
+                                                readonly property bool live: modelData.paired && modelData.reachable
                                                 Layout.fillWidth: true
-                                                spacing: window.s(8)
-                                                Btn { label: "Find my phone"; icon: window.iBell; tint: window.peach; onClicked: window.phoneAct(["ring", dev.modelData.id], "Ringing " + dev.modelData.name) }
-                                                Btn { label: "Send files"; icon: window.iUpload; onClicked: { window.phoneTarget = dev.modelData.id; phoneFiles.open(); } }
-                                                Btn { label: "Send clipboard"; icon: window.iCopy; onClicked: window.phoneAct(["clipboard", dev.modelData.id], "Clipboard sent") }
-                                                Btn { label: "Browse phone"; icon: window.iFolder; onClicked: window.phoneAct(["browse", dev.modelData.id], "") }
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(14)
+                                                    Rectangle {
+                                                        Layout.preferredWidth: window.s(52); Layout.preferredHeight: window.s(52); radius: width / 2
+                                                        color: window.alpha(dev.live ? window.green : window.surface2, 0.22)
+                                                        Text { anchors.centerIn: parent; text: window.iPhone; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(26); color: dev.live ? window.green : window.subtext1 }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                                                        spacing: window.s(2)
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: dev.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text }
+                                                        Text {
+                                                            text: dev.live ? "Connected" : (dev.modelData.paired ? "Paired · not nearby" : "Found on your Wi-Fi · not paired")
+                                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: dev.live ? window.green : window.subtext0
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        visible: dev.modelData.battery !== null
+                                                        implicitWidth: batT.implicitWidth + window.s(16); implicitHeight: window.s(26); radius: height / 2
+                                                        color: window.alpha(dev.modelData.charging ? window.green : window.surface2, 0.3)
+                                                        Text { id: batT; anchors.centerIn: parent; text: (dev.modelData.charging ? window.iBolt + " " : "") + dev.modelData.battery + "%"
+                                                               font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(12); font.weight: Font.Bold; color: window.text }
+                                                    }
+                                                    Btn { visible: !dev.modelData.paired; primary: true; label: "Pair"; onClicked: window.phoneAct(["pair", dev.modelData.id], "Check your phone to accept") }
+                                                }
+                                                Flow {
+                                                    visible: dev.live
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(8)
+                                                    Btn { label: "Find my phone"; icon: window.iBell; tint: window.peach; onClicked: window.phoneAct(["ring", dev.modelData.id], "Ringing " + dev.modelData.name) }
+                                                    Btn { label: "Send files"; icon: window.iUpload; onClicked: { window.phoneTarget = dev.modelData.id; phoneFiles.open(); } }
+                                                    Btn { label: "Send clipboard"; icon: window.iCopy; onClicked: window.phoneAct(["clipboard", dev.modelData.id], "Clipboard sent") }
+                                                    Btn { label: "Browse phone"; icon: window.iFolder; onClicked: window.phoneAct(["browse", dev.modelData.id], "") }
+                                                }
+                                                Btn {
+                                                    visible: dev.modelData.paired
+                                                    label: "Unpair"; tint: window.red; confirm: true; confirmLabel: "Click again to unpair"
+                                                    onClicked: window.phoneAct(["unpair", dev.modelData.id], "Unpaired " + dev.modelData.name)
+                                                }
                                             }
-                                            Btn {
-                                                visible: dev.modelData.paired
-                                                label: "Unpair"; tint: window.red; confirm: true; confirmLabel: "Click again to unpair"
-                                                onClicked: window.phoneAct(["unpair", dev.modelData.id], "Unpaired " + dev.modelData.name)
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.preferredWidth: window.s(360)
+                                    Layout.maximumWidth: window.s(360)
+                                    Layout.fillWidth: false
+                                    Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(14)
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "What you get"
+                                        icon: window.iPhone
+                                        tint: window.pink
+                                        Repeater {
+                                            model: [{ g: window.iBell, t: "Phone notifications", s: "They show up in your battery center" },
+                                                    { g: window.iCopy, t: "Shared clipboard", s: "Copy on one, paste on the other" },
+                                                    { g: window.iUpload, t: "Send files", s: "Both ways, no cables" },
+                                                    { g: window.iVolume, t: "Media control", s: "Pause music from your phone" },
+                                                    { g: window.iPhone, t: "Find my phone", s: "Make it ring, even on silent" }]
+                                            delegate: RowLayout {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                spacing: window.s(12)
+                                                Text { text: modelData.g; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.pink; Layout.preferredWidth: window.s(22) }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 0
+                                                    Text { text: modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Text { text: modelData.s; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                }
                                             }
+                                        }
+                                    }
+                                    Card {
+                                        visible: window.phone.installed || window.phone.wanted
+                                        Layout.fillWidth: true
+                                        title: "Phone Link"
+                                        icon: window.iShield
+                                        tint: window.blue
+                                        SettingRow {
+                                            label: "Turned on"
+                                            sub: "Opens ports 1714-1764 on your network so your phone can find this laptop"
+                                            Toggle { checked: window.phone.wanted; onToggled: on => window.setPhone(on) }
+                                        }
+                                        Text {
+                                            visible: window.phone.wanted !== window.phone.applied
+                                            text: "Takes effect after you Apply."
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
                                         }
                                     }
                                 }
                             }
-
-                            ColumnLayout {
-                                Layout.preferredWidth: window.s(360)
-                                Layout.maximumWidth: window.s(360)
-                                Layout.fillWidth: false
-                                Layout.alignment: Qt.AlignTop
-                                spacing: window.s(14)
-                                Card {
-                                    Layout.fillWidth: true
-                                    title: "What you get"
-                                    icon: window.iPhone
-                                    tint: window.pink
-                                    Repeater {
-                                        model: [{ g: window.iBell, t: "Phone notifications", s: "They show up in your battery center" },
-                                                { g: window.iCopy, t: "Shared clipboard", s: "Copy on one, paste on the other" },
-                                                { g: window.iUpload, t: "Send files", s: "Both ways, no cables" },
-                                                { g: window.iVolume, t: "Media control", s: "Pause music from your phone" },
-                                                { g: window.iPhone, t: "Find my phone", s: "Make it ring, even on silent" }]
-                                        delegate: RowLayout {
-                                            required property var modelData
-                                            Layout.fillWidth: true
-                                            spacing: window.s(12)
-                                            Text { text: modelData.g; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.pink; Layout.preferredWidth: window.s(22) }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true; spacing: 0
-                                                Text { text: modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                Text { text: modelData.s; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                            }
-                                        }
-                                    }
-                                }
-                                Card {
-                                    visible: window.phone.installed || window.phone.wanted
-                                    Layout.fillWidth: true
-                                    title: "Phone Link"
-                                    icon: window.iShield
-                                    tint: window.blue
-                                    SettingRow {
-                                        label: "Turned on"
-                                        sub: "Opens ports 1714-1764 on your network so your phone can find this laptop"
-                                        Toggle { checked: window.phone.wanted; onToggled: on => window.setPhone(on) }
-                                    }
-                                    Text {
-                                        visible: window.phone.wanted !== window.phone.applied
-                                        text: "Takes effect after you Apply."
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // APP LIBRARY
                         // =====================================================
-                        ColumnLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(12)
-                            visible: window.tab === window.pLibrary
+                            active: window.tab === window.pLibrary
+                            visible: active
+                            sourceComponent: Component {
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: window.s(12)
+                                visible: window.tab === window.pLibrary
 
-                            component LibCard: Rectangle {
-                                id: lc
-                                property var app: ({})
-                                property bool big: false
-                                readonly property bool have: window.hasApp(lc.app.attr)
-                                readonly property bool busy: window.busyApp === lc.app.attr
-                                implicitHeight: lc.big ? window.s(150) : window.s(84)
-                                radius: window.s(16)
-                                color: lcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
-                                border.width: 1; border.color: lc.have ? window.alpha(window.green, 0.35) : window.alpha(window.text, 0.06)
-                                Behavior on color { ColorAnimation { duration: 140 } }
-                                MouseArea { id: lcMa; anchors.fill: parent; hoverEnabled: true }
-
-                                GridLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: window.s(lc.big ? 16 : 12)
-                                    columns: lc.big ? 1 : 3
-                                    rowSpacing: window.s(8); columnSpacing: window.s(12)
-
-                                    RowLayout {
-                                        Layout.columnSpan: 1
-                                        spacing: window.s(12)
-                                        Layout.fillWidth: lc.big
-                                        // icon, or a letter tile when there's no icon
-                                        Item {
-                                            Layout.preferredWidth: window.s(lc.big ? 52 : 46); Layout.preferredHeight: Layout.preferredWidth
-                                            Image {
-                                                anchors.fill: parent
-                                                visible: lc.app.icon !== ""
-                                                source: lc.app.icon ? "assets/apps/" + lc.app.icon + ".svg" : ""
-                                                sourceSize.width: width * 2; sourceSize.height: height * 2
-                                                fillMode: Image.PreserveAspectFit; smooth: true
-                                            }
-                                            Rectangle {
-                                                anchors.fill: parent; visible: lc.app.icon === ""
-                                                radius: width * 0.28; color: window.alpha(window.pink, 0.22)
-                                                Text { anchors.centerIn: parent; text: (lc.app.name || "?").charAt(0); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.48; font.weight: Font.Black; color: window.pink }
-                                            }
-                                        }
-                                        ColumnLayout {
-                                            visible: lc.big
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
-                                            spacing: 0
-                                            Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
-                                            Text { text: lc.app.cat || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.pink }
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        visible: !lc.big
-                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
-                                        spacing: window.s(2)
-                                        Text { text: lc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text; elide: Text.ElideRight; Layout.fillWidth: true }
-                                        Text { text: lc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    }
-                                    Text {
-                                        visible: lc.big
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(10)
+                                    Field {
+                                        id: libSearch
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(30)
-                                        verticalAlignment: Text.AlignTop
-                                        text: lc.app.desc || ""
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                        Layout.preferredHeight: window.s(44)
+                                        icon: window.iSearch
+                                        placeholder: "Find an app… (music, games, password, video)"
+                                        onTextChanged: window.libQuery = text
+                                        onAccepted: if (window.libShown.length === 0 && text.trim() !== "") window.searchEverything(text.trim())
                                     }
                                     Btn {
-                                        Layout.alignment: lc.big ? Qt.AlignLeft : Qt.AlignVCenter
-                                        primary: !lc.have
-                                        tint: lc.have ? (lcMa.containsMouse ? window.red : window.green) : window.pink
-                                        label: lc.have ? (lcMa.containsMouse ? "Remove" : "Added") : "Get"
-                                        icon: lc.have ? (lcMa.containsMouse ? window.iClose : window.iCheck) : window.iPlus
-                                        busy: lc.busy
-                                        enabled: window.busyApp === "" || lc.busy
-                                        onClicked: lc.have ? window.removeApp(lc.app.attr) : window.addApp(lc.app.attr)
+                                        Layout.preferredHeight: window.s(44)
+                                        label: "Search all 120,000"
+                                        icon: window.iSearch
+                                        tint: window.mauve
+                                        onClicked: window.searchEverything(libSearch.text.trim())
                                     }
                                 }
-                            }
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: window.s(10)
-                                Field {
-                                    id: libSearch
+                                Flow {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(44)
-                                    icon: window.iSearch
-                                    placeholder: "Find an app… (music, games, password, video)"
-                                    onTextChanged: window.libQuery = text
-                                    onAccepted: if (window.libShown.length === 0 && text.trim() !== "") window.searchEverything(text.trim())
-                                }
-                                Btn {
-                                    Layout.preferredHeight: window.s(44)
-                                    label: "Search all 120,000"
-                                    icon: window.iSearch
-                                    tint: window.mauve
-                                    onClicked: window.searchEverything(libSearch.text.trim())
-                                }
-                            }
-
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: window.s(6)
-                                Repeater {
-                                    model: ["All"].concat(window.catalog.categories || [])
-                                    delegate: Rectangle {
-                                        id: cc
-                                        required property var modelData
-                                        readonly property bool on: window.libCat === modelData
-                                        height: window.s(30); width: ccT.implicitWidth + window.s(22); radius: height / 2
-                                        color: cc.on ? window.pink : (ccMa.containsMouse ? window.alpha(window.pink, 0.18) : window.alpha(window.surface1, 0.5))
-                                        Text { id: ccT; anchors.centerIn: parent; text: cc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cc.on ? window.crust : window.text }
-                                        MouseArea { id: ccMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.libCat = cc.modelData }
-                                    }
-                                }
-                            }
-
-                            Flickable {
-                                id: libFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: libCol.implicitHeight + window.s(10)
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: libCol
-                                    width: libFlick.width - window.s(10)
-                                    spacing: window.s(10)
-                                    readonly property real cardW: (width - window.s(12) * 2) / 3
-
-                                    // popular picks
-                                    Text {
-                                        visible: window.libCat === "All" && window.libQuery.trim() === ""
-                                        text: "POPULAR"; Layout.topMargin: window.s(4)
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                    }
-                                    RowLayout {
-                                        visible: window.libCat === "All" && window.libQuery.trim() === ""
-                                        Layout.fillWidth: true
-                                        spacing: window.s(12)
-                                        Repeater {
-                                            model: window.libFeatured
-                                            delegate: LibCard { required property var modelData; app: modelData; big: true; Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                                    spacing: window.s(6)
+                                    Repeater {
+                                        model: ["All"].concat(window.catalog.categories || [])
+                                        delegate: Rectangle {
+                                            id: cc
+                                            required property var modelData
+                                            readonly property bool on: window.libCat === modelData
+                                            height: window.s(30); width: ccT.implicitWidth + window.s(22); radius: height / 2
+                                            color: cc.on ? window.pink : (ccMa.containsMouse ? window.alpha(window.pink, 0.18) : window.alpha(window.surface1, 0.5))
+                                            Text { id: ccT; anchors.centerIn: parent; text: cc.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: cc.on ? window.crust : window.text }
+                                            MouseArea { id: ccMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.libCat = cc.modelData }
                                         }
                                     }
+                                }
 
-                                    Repeater {
-                                        model: window.libSections
-                                        delegate: ColumnLayout {
-                                            id: sec
-                                            required property var modelData
+                                Flickable {
+                                    id: libFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: libCol.implicitHeight + window.s(10)
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: libCol
+                                        width: libFlick.width - window.s(10)
+                                        spacing: window.s(10)
+                                        readonly property real cardW: (width - window.s(12) * 2) / 3
+
+                                        // popular picks
+                                        Text {
+                                            visible: window.libCat === "All" && window.libQuery.trim() === ""
+                                            text: "POPULAR"; Layout.topMargin: window.s(4)
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        }
+                                        RowLayout {
+                                            visible: window.libCat === "All" && window.libQuery.trim() === ""
                                             Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Text {
-                                                Layout.topMargin: window.s(8)
-                                                text: sec.modelData.cat.toUpperCase() + "  ·  " + sec.modelData.apps.length
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            spacing: window.s(12)
+                                            Repeater {
+                                                model: window.libFeatured
+                                                delegate: LibCard { required property var modelData; app: modelData; big: true; Layout.fillWidth: true; Layout.preferredWidth: 1 }
                                             }
-                                            Flow {
+                                        }
+
+                                        Repeater {
+                                            model: window.libSections
+                                            delegate: ColumnLayout {
+                                                id: sec
+                                                required property var modelData
                                                 Layout.fillWidth: true
-                                                spacing: window.s(12)
-                                                Repeater {
-                                                    model: sec.modelData.apps
-                                                    delegate: LibCard { required property var modelData; app: modelData; width: libCol.cardW }
+                                                spacing: window.s(8)
+                                                Text {
+                                                    Layout.topMargin: window.s(8)
+                                                    text: sec.modelData.cat.toUpperCase() + "  ·  " + sec.modelData.apps.length
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                                }
+                                                Flow {
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(12)
+                                                    Repeater {
+                                                        model: sec.modelData.apps
+                                                        delegate: LibCard { required property var modelData; app: modelData; width: libCol.cardW }
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    Empty {
-                                        visible: window.libShown.length === 0
-                                        Layout.fillWidth: true; Layout.topMargin: window.s(40)
-                                        icon: window.iSearch
-                                        title: "Not in the library"
-                                        body: "Press Enter to search all 120,000+ apps for \"" + window.libQuery.trim() + "\"."
+                                        Empty {
+                                            visible: window.libShown.length === 0
+                                            Layout.fillWidth: true; Layout.topMargin: window.s(40)
+                                            icon: window.iSearch
+                                            title: "Not in the library"
+                                            body: "Press Enter to search all 120,000+ apps for \"" + window.libQuery.trim() + "\"."
+                                        }
                                     }
                                 }
+                            }
                             }
                         }
 
                         // =====================================================
                         // APPS
                         // =====================================================
-ColumnLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(12)
-                            visible: window.tab === window.pApps
+                            active: window.tab === window.pApps
+                            visible: active
+                            sourceComponent: Component {
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: window.s(12)
+                                visible: window.tab === window.pApps
 
-                            component MyAppCard: Rectangle {
-                                id: mc
-                                property var app: ({})
-                                readonly property bool busy: window.busyApp === mc.app.attr
-                                implicitHeight: window.s(118)
-                                radius: window.s(16)
-                                color: mcMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.45)
-                                border.width: 1; border.color: mc.app.mine ? window.alpha(window.pink, 0.22) : window.alpha(window.text, 0.06)
-                                Behavior on color { ColorAnimation { duration: 140 } }
-                                MouseArea { id: mcMa; anchors.fill: parent; hoverEnabled: true }
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: window.s(12)
-                                    spacing: window.s(8)
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: window.s(12)
-                                        Item {
-                                            Layout.preferredWidth: window.s(42); Layout.preferredHeight: window.s(42)
-                                            Image {
-                                                id: mcImg
-                                                anchors.fill: parent
-                                                source: mc.app.icon ? "assets/apps/" + mc.app.icon + ".svg"
-                                                      : (mc.app.sysIcon ? (String(mc.app.sysIcon).startsWith("/") ? "file://" + mc.app.sysIcon : "image://icon/" + mc.app.sysIcon) : "")
-                                                sourceSize.width: width * 2; sourceSize.height: height * 2
-                                                fillMode: Image.PreserveAspectFit; smooth: true; asynchronous: true
-                                                visible: status === Image.Ready
-                                            }
-                                            Rectangle {
-                                                anchors.fill: parent; visible: mcImg.status !== Image.Ready
-                                                radius: width * 0.28; color: window.alpha(window.pink, 0.22)
-                                                Text { anchors.centerIn: parent; text: String(mc.app.name || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: parent.width * 0.46; font.weight: Font.Black; color: window.pink }
-                                            }
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                                            spacing: window.s(2)
-                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.name || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: mc.app.desc || ""; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                        }
-                                    }
-                                    Item { Layout.fillHeight: true }
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: window.s(6)
-                                        Btn {
-                                            visible: !!mc.app.cmd
-                                            label: "Open"; icon: window.iRocket
-                                            onClicked: Quickshell.execDetached(["hyprctl", "dispatch", "exec", "--", mc.app.cmd])
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Btn {
-                                            visible: mc.app.mine
-                                            label: mc.busy ? "Removing" : "Uninstall"
-                                            icon: window.iDelete
-                                            tint: window.red
-                                            busy: mc.busy
-                                            confirm: true; confirmLabel: "Sure?"
-                                            enabled: window.busyApp === "" || mc.busy
-                                            onClicked: window.removeApp(mc.app.attr)
-                                        }
-                                        Text {
-                                            visible: !mc.app.mine
-                                            text: "Part of Sakura"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
-                                        }
-                                    }
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: window.s(10)
-                                Field {
-                                    id: appSearch
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(44)
-                                    icon: window.iSearch
-                                    placeholder: "Find one of your apps… (Enter searches 120,000+ to install)"
-                                    onTextChanged: { window.myAppsQuery = text; if (text.trim() === "") { window.results = []; window.searchedOnce = false; } }
-                                    onAccepted: if (text.trim() !== "") window.search(text)
+                                    spacing: window.s(10)
+                                    Field {
+                                        id: appSearch; key: "appSearch"
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(44)
+                                        icon: window.iSearch
+                                        placeholder: "Find one of your apps… (Enter searches 120,000+ to install)"
+                                        onTextChanged: { window.myAppsQuery = text; if (text.trim() === "") { window.results = []; window.searchedOnce = false; } }
+                                        onAccepted: if (text.trim() !== "") window.search(text)
+                                    }
+                                    Btn {
+                                        Layout.preferredHeight: window.s(44)
+                                        visible: window.myAppsSearchMode
+                                        label: "My apps"
+                                        icon: window.iApps
+                                        onClicked: { appSearch.text = ""; window.results = []; window.searchedOnce = false; }
+                                    }
+                                    Btn {
+                                        Layout.preferredHeight: window.s(44)
+                                        label: window.searching ? "Searching" : "Find new apps"
+                                        busy: window.searching
+                                        icon: window.iSearch
+                                        tint: window.mauve
+                                        enabled: appSearch.text.trim() !== ""
+                                        onClicked: window.search(appSearch.text)
+                                    }
+                                    Btn {
+                                        Layout.preferredHeight: window.s(44)
+                                        primary: true
+                                        label: "App Library"
+                                        icon: window.iStore
+                                        onClicked: window.tab = window.pLibrary
+                                    }
                                 }
-                                Btn {
-                                    Layout.preferredHeight: window.s(44)
-                                    visible: window.myAppsSearchMode
-                                    label: "My apps"
-                                    icon: window.iApps
-                                    onClicked: { appSearch.text = ""; window.results = []; window.searchedOnce = false; }
-                                }
-                                Btn {
-                                    Layout.preferredHeight: window.s(44)
-                                    label: window.searching ? "Searching" : "Find new apps"
-                                    busy: window.searching
-                                    icon: window.iSearch
-                                    tint: window.mauve
-                                    enabled: appSearch.text.trim() !== ""
-                                    onClicked: window.search(appSearch.text)
-                                }
-                                Btn {
-                                    Layout.preferredHeight: window.s(44)
-                                    primary: true
-                                    label: "App Library"
-                                    icon: window.iStore
-                                    onClicked: window.tab = window.pLibrary
-                                }
-                            }
 
-                                Rectangle {
-                                    visible: window.myAppsSearchMode
+                                    Rectangle {
+                                        visible: window.myAppsSearchMode
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: window.s(16)
+                                        color: window.alpha(window.surface0, 0.3)
+                                        border.width: 1
+                                        border.color: window.alpha(window.text, 0.05)
+
+                                        ListView {
+                                            id: resultsList
+                                            anchors.fill: parent
+                                            anchors.margins: window.s(8)
+                                            clip: true
+                                            spacing: window.s(4)
+                                            visible: !window.searching && window.results.length > 0
+                                            model: window.results
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                            delegate: Rectangle {
+                                                id: res
+                                                required property var modelData
+                                                readonly property bool installed: window.hasApp(modelData.attr)
+                                                readonly property bool working: window.busyApp === modelData.attr
+                                                width: resultsList.width - window.s(8)
+                                                height: window.s(66)
+                                                radius: window.s(12)
+                                                color: resMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
+                                                Behavior on color { ColorAnimation { duration: 140 } }
+                                                MouseArea { id: resMa; anchors.fill: parent; hoverEnabled: true }
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(12)
+                                                    spacing: window.s(14)
+                                                    Rectangle {
+                                                        Layout.preferredWidth: window.s(38); Layout.preferredHeight: window.s(38)
+                                                        radius: window.s(11)
+                                                        color: window.alpha(res.installed ? window.green : window.pink, 0.13)
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            text: res.installed ? window.iCheck : window.iPkg
+                                                            font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(19)
+                                                            color: res.installed ? window.green : window.pink
+                                                        }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: window.s(2)
+                                                        RowLayout {
+                                                            spacing: window.s(8)
+                                                            Text { text: res.modelData.attr; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                            Text { visible: res.modelData.version !== ""; text: res.modelData.version; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                                        }
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            elide: Text.ElideRight
+                                                            text: res.modelData.description || "No description"
+                                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                        }
+                                                    }
+                                                    Btn {
+                                                        label: res.working ? (res.installed ? "Removing" : "Adding") : (res.installed ? "Remove" : "Add")
+                                                        icon: res.installed ? window.iDelete : window.iPlus
+                                                        tint: res.installed ? window.red : window.pink
+                                                        primary: !res.installed
+                                                        busy: res.working
+                                                        onClicked: res.installed ? window.removeApp(res.modelData.attr) : window.addApp(res.modelData.attr)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // searching
+                                        Empty {
+                                            anchors.centerIn: parent
+                                            visible: window.searching
+                                            icon: window.iSpin
+                                            title: "Searching for \"" + window.lastQuery + "\"…"
+                                            body: "The first search after a reboot takes about a minute while Nix indexes every package. After that it's quick."
+                                        }
+                                        // nothing yet / no results
+                                        Empty {
+                                            anchors.centerIn: parent
+                                            visible: !window.searching && window.results.length === 0
+                                            icon: window.searchedOnce ? window.iAlert : window.iSearch
+                                            title: window.searchedOnce ? ("Nothing found for \"" + window.lastQuery + "\"") : "Find an app"
+                                            body: window.searchedOnce ? "Try a shorter or different word, like \"chrome\" instead of \"google chrome browser\"."
+                                                                      : "Search for anything: browsers, games, editors, tools. Hit Add, then Apply, and it's installed."
+                                        }
+                                    }
+
+                                Flickable {
+                                    id: myFlick
+                                    visible: !window.myAppsSearchMode
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
-                                    radius: window.s(16)
-                                    color: window.alpha(window.surface0, 0.3)
-                                    border.width: 1
-                                    border.color: window.alpha(window.text, 0.05)
+                                    contentWidth: width
+                                    contentHeight: myCol.implicitHeight + window.s(10)
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                    ListView {
-                                        id: resultsList
-                                        anchors.fill: parent
-                                        anchors.margins: window.s(8)
-                                        clip: true
-                                        spacing: window.s(4)
-                                        visible: !window.searching && window.results.length > 0
-                                        model: window.results
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                    ColumnLayout {
+                                        id: myCol
+                                        width: myFlick.width - window.s(10)
+                                        spacing: window.s(10)
+                                        readonly property real cardW: (width - window.s(12) * 2) / 3
 
-                                        delegate: Rectangle {
-                                            id: res
-                                            required property var modelData
-                                            readonly property bool installed: window.hasApp(modelData.attr)
-                                            readonly property bool working: window.busyApp === modelData.attr
-                                            width: resultsList.width - window.s(8)
-                                            height: window.s(66)
-                                            radius: window.s(12)
-                                            color: resMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent"
-                                            Behavior on color { ColorAnimation { duration: 140 } }
-                                            MouseArea { id: resMa; anchors.fill: parent; hoverEnabled: true }
-
-                                            RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(12)
-                                                spacing: window.s(14)
-                                                Rectangle {
-                                                    Layout.preferredWidth: window.s(38); Layout.preferredHeight: window.s(38)
-                                                    radius: window.s(11)
-                                                    color: window.alpha(res.installed ? window.green : window.pink, 0.13)
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: res.installed ? window.iCheck : window.iPkg
-                                                        font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(19)
-                                                        color: res.installed ? window.green : window.pink
-                                                    }
-                                                }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: window.s(2)
-                                                    RowLayout {
-                                                        spacing: window.s(8)
-                                                        Text { text: res.modelData.attr; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
-                                                        Text { visible: res.modelData.version !== ""; text: res.modelData.version; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
-                                                    }
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        elide: Text.ElideRight
-                                                        text: res.modelData.description || "No description"
-                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                                    }
-                                                }
-                                                Btn {
-                                                    label: res.working ? (res.installed ? "Removing" : "Adding") : (res.installed ? "Remove" : "Add")
-                                                    icon: res.installed ? window.iDelete : window.iPlus
-                                                    tint: res.installed ? window.red : window.pink
-                                                    primary: !res.installed
-                                                    busy: res.working
-                                                    onClicked: res.installed ? window.removeApp(res.modelData.attr) : window.addApp(res.modelData.attr)
-                                                }
+                                        Text {
+                                            visible: window.myAppCards.length > 0
+                                            text: "INSTALLED BY YOU  ·  " + window.myAppCards.length
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(12)
+                                            Repeater {
+                                                model: window.myAppCards
+                                                delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
                                             }
                                         }
-                                    }
-
-                                    // searching
-                                    Empty {
-                                        anchors.centerIn: parent
-                                        visible: window.searching
-                                        icon: window.iSpin
-                                        title: "Searching for \"" + window.lastQuery + "\"…"
-                                        body: "The first search after a reboot takes about a minute while Nix indexes every package. After that it's quick."
-                                    }
-                                    // nothing yet / no results
-                                    Empty {
-                                        anchors.centerIn: parent
-                                        visible: !window.searching && window.results.length === 0
-                                        icon: window.searchedOnce ? window.iAlert : window.iSearch
-                                        title: window.searchedOnce ? ("Nothing found for \"" + window.lastQuery + "\"") : "Find an app"
-                                        body: window.searchedOnce ? "Try a shorter or different word, like \"chrome\" instead of \"google chrome browser\"."
-                                                                  : "Search for anything: browsers, games, editors, tools. Hit Add, then Apply, and it's installed."
-                                    }
-                                }
-
-                            Flickable {
-                                id: myFlick
-                                visible: !window.myAppsSearchMode
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: myCol.implicitHeight + window.s(10)
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: myCol
-                                    width: myFlick.width - window.s(10)
-                                    spacing: window.s(10)
-                                    readonly property real cardW: (width - window.s(12) * 2) / 3
-
-                                    Text {
-                                        visible: window.myAppCards.length > 0
-                                        text: "INSTALLED BY YOU  ·  " + window.myAppCards.length
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                    }
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: window.s(12)
-                                        Repeater {
-                                            model: window.myAppCards
-                                            delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
+                                        Text {
+                                            visible: window.builtInCards.length > 0
+                                            Layout.topMargin: window.s(10)
+                                            text: "BUILT INTO YOUR SYSTEM  ·  " + window.builtInCards.length
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                        }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(12)
+                                            Repeater {
+                                                model: window.builtInCards
+                                                delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
+                                            }
+                                        }
+                                        Empty {
+                                            visible: window.myAppCards.length === 0 && window.builtInCards.length === 0
+                                            Layout.fillWidth: true; Layout.topMargin: window.s(50)
+                                            icon: window.iSearch
+                                            title: window.myAppsQuery.trim() === "" ? "Loading your apps…" : "None of your apps match \"" + window.myAppsQuery.trim() + "\""
+                                            body: window.myAppsQuery.trim() === "" ? "" : "Press Enter to search everything you could install."
                                         }
                                     }
-                                    Text {
-                                        visible: window.builtInCards.length > 0
-                                        Layout.topMargin: window.s(10)
-                                        text: "BUILT INTO YOUR SYSTEM  ·  " + window.builtInCards.length
-                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                    }
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: window.s(12)
-                                        Repeater {
-                                            model: window.builtInCards
-                                            delegate: MyAppCard { required property var modelData; app: modelData; width: myCol.cardW }
-                                        }
-                                    }
-                                    Empty {
-                                        visible: window.myAppCards.length === 0 && window.builtInCards.length === 0
-                                        Layout.fillWidth: true; Layout.topMargin: window.s(50)
-                                        icon: window.iSearch
-                                        title: window.myAppsQuery.trim() === "" ? "Loading your apps…" : "None of your apps match \"" + window.myAppsQuery.trim() + "\""
-                                        body: window.myAppsQuery.trim() === "" ? "" : "Press Enter to search everything you could install."
-                                    }
                                 }
+                            }
                             }
                         }
 
@@ -4948,921 +5086,926 @@ ColumnLayout {
                         // =====================================================
                         // NETWORK & PRIVACY
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pNetwork
+                            active: window.tab === window.pNetwork
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pNetwork
 
-                            Flickable {
-                                id: netLeftFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: netLeft.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Flickable {
+                                    id: netLeftFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: netLeft.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                ColumnLayout {
-                                    id: netLeft
-                                    width: netLeftFlick.width - window.s(4)
-                                    spacing: window.s(14)
+                                    ColumnLayout {
+                                        id: netLeft
+                                        width: netLeftFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    // first-time notice: the root helper arrives with a rebuild
-                                    Rectangle {
-                                        visible: window.net.helper === false
-                                        Layout.fillWidth: true
-                                        implicitHeight: helperRow.implicitHeight + window.s(26)
-                                        radius: window.s(14)
-                                        color: window.alpha(window.yellow, 0.12)
-                                        border.width: 1; border.color: window.alpha(window.yellow, 0.35)
-                                        RowLayout {
-                                            id: helperRow
-                                            anchors.fill: parent; anchors.margins: window.s(13)
-                                            spacing: window.s(12)
-                                            Text { text: window.iShield; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: window.yellow }
-                                            Text {
-                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                text: "Apply your changes once to switch these on. After that everything here works instantly."
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.text
-                                            }
-                                            Btn { label: "Go to System"; tint: window.yellow; onClicked: window.tab = window.pSystem }
-                                        }
-                                    }
-
-                                    // ---- connection status ----
-                                    Rectangle {
-                                        id: netStatus
-                                        Layout.fillWidth: true
-                                        implicitHeight: statusCol.implicitHeight + window.s(36)
-                                        radius: window.s(18)
-                                        readonly property bool on: window.net.live && window.net.live.vpn === true
-                                        readonly property color tone: on ? window.green : window.peach
-                                        color: window.alpha(tone, 0.10)
-                                        border.width: 1; border.color: window.alpha(tone, 0.3)
-                                        ColumnLayout {
-                                            id: statusCol
-                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                            anchors.margins: window.s(18)
-                                            spacing: window.s(12)
+                                        // first-time notice: the root helper arrives with a rebuild
+                                        Rectangle {
+                                            visible: window.net.helper === false
+                                            Layout.fillWidth: true
+                                            implicitHeight: helperRow.implicitHeight + window.s(26)
+                                            radius: window.s(14)
+                                            color: window.alpha(window.yellow, 0.12)
+                                            border.width: 1; border.color: window.alpha(window.yellow, 0.35)
                                             RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: window.s(14)
-                                                Rectangle {
-                                                    Layout.preferredWidth: window.s(50); Layout.preferredHeight: window.s(50); radius: window.s(15)
-                                                    color: window.alpha(netStatus.tone, 0.2)
-                                                    Text { anchors.centerIn: parent; text: netStatus.on ? window.iShield : window.iShieldOff; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(26); color: netStatus.tone }
+                                                id: helperRow
+                                                anchors.fill: parent; anchors.margins: window.s(13)
+                                                spacing: window.s(12)
+                                                Text { text: window.iShield; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: window.yellow }
+                                                Text {
+                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                    text: "Apply your changes once to switch these on. After that everything here works instantly."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.text
                                                 }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
-                                                    spacing: window.s(2)
-                                                    Text {
-                                                        text: window.net.live && window.net.live.vpn ? "You're protected" : "Not using a VPN"
-                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(17); font.weight: Font.Black; color: window.text
-                                                    }
-                                                    Text {
-                                                        Layout.fillWidth: true; elide: Text.ElideRight
-                                                        text: window.net.live && window.net.live.vpn
-                                                              ? ("Through " + (window.net.live.sakuraVpn ? window.net.vpn.profile : (window.net.live.iface || "VPN")))
-                                                              : "Websites can see your real IP address."
-                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                                    }
-                                                }
-                                                Btn {
-                                                    primary: !(window.net.live && window.net.live.vpn)
-                                                    tint: window.net.live && window.net.live.vpn ? window.red : window.green
-                                                    label: window.net.live && window.net.live.vpn ? "Disconnect" : "Connect"
-                                                    icon: window.iPower
-                                                    busy: window.vpnBusy
-                                                    enabled: !window.vpnBusy && ((window.net.live && window.net.live.vpn) || window.net.vpn.profile !== "" || window.net.protonCli === true)
-                                                    onClicked: window.vpnPower(!(window.net.live && window.net.live.vpn))
-                                                }
+                                                Btn { label: "Go to System"; tint: window.yellow; onClicked: window.tab = window.pSystem }
                                             }
-                                            Flow {
-                                                Layout.fillWidth: true
-                                                spacing: window.s(8)
-                                                Repeater {
-                                                    model: [
-                                                        { k: "IP", v: window.pub.ip || "…" },
-                                                        { k: "WHERE", v: window.pub.city ? (window.pub.city + ", " + window.pub.country) : "…" },
-                                                        { k: "VIA", v: window.pub.org ? window.pub.org.replace(/^AS\d+\s*/, "") : "…" },
-                                                        { k: "DNS", v: (window.dnsModes.find(d => d.key === (window.net.live ? window.net.live.dns : "auto")) || { label: "Automatic" }).label }
-                                                    ]
-                                                    delegate: Rectangle {
-                                                        id: nchip
-                                                        required property var modelData
-                                                        height: window.s(30); width: nchipRow.implicitWidth + window.s(20); radius: window.s(9)
-                                                        color: window.alpha(window.base, 0.6)
-                                                        Row {
-                                                            id: nchipRow; anchors.centerIn: parent; spacing: window.s(7)
-                                                            Text { text: nchip.modelData.k; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.overlay1; anchors.verticalCenter: parent.verticalCenter }
-                                                            Text { text: nchip.modelData.v; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text; anchors.verticalCenter: parent.verticalCenter }
+                                        }
+
+                                        // ---- connection status ----
+                                        Rectangle {
+                                            id: netStatus
+                                            Layout.fillWidth: true
+                                            implicitHeight: statusCol.implicitHeight + window.s(36)
+                                            radius: window.s(18)
+                                            readonly property bool on: window.net.live && window.net.live.vpn === true
+                                            readonly property color tone: on ? window.green : window.peach
+                                            color: window.alpha(tone, 0.10)
+                                            border.width: 1; border.color: window.alpha(tone, 0.3)
+                                            ColumnLayout {
+                                                id: statusCol
+                                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                                anchors.margins: window.s(18)
+                                                spacing: window.s(12)
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(14)
+                                                    Rectangle {
+                                                        Layout.preferredWidth: window.s(50); Layout.preferredHeight: window.s(50); radius: window.s(15)
+                                                        color: window.alpha(netStatus.tone, 0.2)
+                                                        Text { anchors.centerIn: parent; text: netStatus.on ? window.iShield : window.iShieldOff; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(26); color: netStatus.tone }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000
+                                                        spacing: window.s(2)
+                                                        Text {
+                                                            text: window.net.live && window.net.live.vpn ? "You're protected" : "Not using a VPN"
+                                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(17); font.weight: Font.Black; color: window.text
+                                                        }
+                                                        Text {
+                                                            Layout.fillWidth: true; elide: Text.ElideRight
+                                                            text: window.net.live && window.net.live.vpn
+                                                                  ? ("Through " + (window.net.live.sakuraVpn ? window.net.vpn.profile : (window.net.live.iface || "VPN")))
+                                                                  : "Websites can see your real IP address."
+                                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                        }
+                                                    }
+                                                    Btn {
+                                                        primary: !(window.net.live && window.net.live.vpn)
+                                                        tint: window.net.live && window.net.live.vpn ? window.red : window.green
+                                                        label: window.net.live && window.net.live.vpn ? "Disconnect" : "Connect"
+                                                        icon: window.iPower
+                                                        busy: window.vpnBusy
+                                                        enabled: !window.vpnBusy && ((window.net.live && window.net.live.vpn) || window.net.vpn.profile !== "" || window.net.protonCli === true)
+                                                        onClicked: window.vpnPower(!(window.net.live && window.net.live.vpn))
+                                                    }
+                                                }
+                                                Flow {
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(8)
+                                                    Repeater {
+                                                        model: [
+                                                            { k: "IP", v: window.pub.ip || "…" },
+                                                            { k: "WHERE", v: window.pub.city ? (window.pub.city + ", " + window.pub.country) : "…" },
+                                                            { k: "VIA", v: window.pub.org ? window.pub.org.replace(/^AS\d+\s*/, "") : "…" },
+                                                            { k: "DNS", v: (window.dnsModes.find(d => d.key === (window.net.live ? window.net.live.dns : "auto")) || { label: "Automatic" }).label }
+                                                        ]
+                                                        delegate: Rectangle {
+                                                            id: nchip
+                                                            required property var modelData
+                                                            height: window.s(30); width: nchipRow.implicitWidth + window.s(20); radius: window.s(9)
+                                                            color: window.alpha(window.base, 0.6)
+                                                            Row {
+                                                                id: nchipRow; anchors.centerIn: parent; spacing: window.s(7)
+                                                                Text { text: nchip.modelData.k; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); font.weight: Font.Black; color: window.overlay1; anchors.verticalCenter: parent.verticalCenter }
+                                                                Text { text: nchip.modelData.v; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text; anchors.verticalCenter: parent.verticalCenter }
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // ---- VPN ----
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "VPN"
-                                        icon: window.iVpn
-                                        tint: window.green
-                                        subtitle: "The VPN button in your bar connects to the one you pick here."
-
-                                        Flow {
+                                        // ---- VPN ----
+                                        Card {
                                             Layout.fillWidth: true
-                                            spacing: window.s(7)
-                                            visible: (window.net.profiles || []).length > 0 || window.net.protonCli === true
-                                            Repeater {
-                                                model: (window.net.profiles || []).concat(window.net.protonCli === true ? ["proton"] : [])
-                                                delegate: Rectangle {
-                                                    id: nvp
-                                                    required property var modelData
-                                                    readonly property bool on: window.net.vpn.profile === modelData
-                                                    height: window.s(34); width: nvpRow.implicitWidth + window.s(24); radius: height / 2
-                                                    color: nvp.on ? window.green : (nvpMa.containsMouse ? window.alpha(window.green, 0.2) : window.alpha(window.surface1, 0.55))
-                                                    Row {
-                                                        id: nvpRow; anchors.centerIn: parent; spacing: window.s(7)
-                                                        Text { text: nvp.on ? window.iCheck : window.iVpn; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: nvp.on ? window.crust : window.green; anchors.verticalCenter: parent.verticalCenter }
-                                                        Text { text: nvp.modelData === "proton" ? "Proton VPN app" : nvp.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: nvp.on ? window.crust : window.text; anchors.verticalCenter: parent.verticalCenter }
-                                                    }
-                                                    MouseArea {
-                                                        id: nvpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                        onClicked: window.netAction(["vpn", "use", nvp.modelData], "Bar VPN button now uses " + (nvp.modelData === "proton" ? "the Proton app" : nvp.modelData),
-                                                                                    n => { n.vpn.profile = nvp.modelData; return n; })
+                                            title: "VPN"
+                                            icon: window.iVpn
+                                            tint: window.green
+                                            subtitle: "The VPN button in your bar connects to the one you pick here."
+
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(7)
+                                                visible: (window.net.profiles || []).length > 0 || window.net.protonCli === true
+                                                Repeater {
+                                                    model: (window.net.profiles || []).concat(window.net.protonCli === true ? ["proton"] : [])
+                                                    delegate: Rectangle {
+                                                        id: nvp
+                                                        required property var modelData
+                                                        readonly property bool on: window.net.vpn.profile === modelData
+                                                        height: window.s(34); width: nvpRow.implicitWidth + window.s(24); radius: height / 2
+                                                        color: nvp.on ? window.green : (nvpMa.containsMouse ? window.alpha(window.green, 0.2) : window.alpha(window.surface1, 0.55))
+                                                        Row {
+                                                            id: nvpRow; anchors.centerIn: parent; spacing: window.s(7)
+                                                            Text { text: nvp.on ? window.iCheck : window.iVpn; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: nvp.on ? window.crust : window.green; anchors.verticalCenter: parent.verticalCenter }
+                                                            Text { text: nvp.modelData === "proton" ? "Proton VPN app" : nvp.modelData; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Black; color: nvp.on ? window.crust : window.text; anchors.verticalCenter: parent.verticalCenter }
+                                                        }
+                                                        MouseArea {
+                                                            id: nvpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            onClicked: window.netAction(["vpn", "use", nvp.modelData], "Bar VPN button now uses " + (nvp.modelData === "proton" ? "the Proton app" : nvp.modelData),
+                                                                                        n => { n.vpn.profile = nvp.modelData; return n; })
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
-                                        Text {
-                                            visible: (window.net.profiles || []).length === 0
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "No VPN profiles yet. Download a WireGuard file from your VPN (Proton, Mullvad…) and import it."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                        }
-                                        Btn { Layout.fillWidth: true; label: "Import a VPN profile"; icon: window.iKey; tint: window.green; onClicked: window.tab = window.pKeys }
+                                            Text {
+                                                visible: (window.net.profiles || []).length === 0
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "No VPN profiles yet. Download a WireGuard file from your VPN (Proton, Mullvad…) and import it."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                            }
+                                            Btn { Layout.fillWidth: true; label: "Import a VPN profile"; icon: window.iKey; tint: window.green; onClicked: window.tab = window.pKeys }
 
-                                        Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
-                                        SettingRow {
-                                            label: "Connect at startup"
-                                            sub: "Turns the VPN on as soon as you're online"
-                                            Toggle {
-                                                enabled: window.net.vpn.profile !== "" && window.net.vpn.profile !== "proton"
-                                                checked: window.net.vpn.autoconnect === true
-                                                onToggled: on => window.netAction(["vpn", "autoconnect", on ? "on" : "off"], on ? "VPN will connect at startup" : "", n => { n.vpn.autoconnect = on; return n; })
+                                            Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06) }
+                                            SettingRow {
+                                                label: "Connect at startup"
+                                                sub: "Turns the VPN on as soon as you're online"
+                                                Toggle {
+                                                    enabled: window.net.vpn.profile !== "" && window.net.vpn.profile !== "proton"
+                                                    checked: window.net.vpn.autoconnect === true
+                                                    onToggled: on => window.netAction(["vpn", "autoconnect", on ? "on" : "off"], on ? "VPN will connect at startup" : "", n => { n.vpn.autoconnect = on; return n; })
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: "Kill switch"
+                                                sub: "If the VPN drops, block the internet instead of leaking your real IP"
+                                                Toggle {
+                                                    enabled: window.net.vpn.profile !== "" && window.net.vpn.profile !== "proton"
+                                                    checked: window.net.vpn.killswitch === true
+                                                    onToggled: on => window.netAction(["vpn", "killswitch", on ? "on" : "off"], on ? "Kill switch on" : "Kill switch off", n => { n.vpn.killswitch = on; return n; })
+                                                }
                                             }
                                         }
-                                        SettingRow {
-                                            label: "Kill switch"
-                                            sub: "If the VPN drops, block the internet instead of leaking your real IP"
-                                            Toggle {
-                                                enabled: window.net.vpn.profile !== "" && window.net.vpn.profile !== "proton"
-                                                checked: window.net.vpn.killswitch === true
-                                                onToggled: on => window.netAction(["vpn", "killswitch", on ? "on" : "off"], on ? "Kill switch on" : "Kill switch off", n => { n.vpn.killswitch = on; return n; })
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Tailscale"
+                                            icon: window.iLan
+                                            tint: window.teal
+                                            SettingRow {
+                                                label: "Tailscale"
+                                                sub: window.net.live && window.net.live.tailscaleIp ? ("Your Tailscale IP: " + window.net.live.tailscaleIp) : "Private network between your devices"
+                                                Toggle { checked: window.net.tailscale !== false; onToggled: on => window.netAction(["tailscale", on ? "on" : "off"], on ? "Tailscale on" : "Tailscale off", n => { n.tailscale = on; return n; }) }
                                             }
                                         }
-                                    }
 
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Tailscale"
-                                        icon: window.iLan
-                                        tint: window.teal
-                                        SettingRow {
-                                            label: "Tailscale"
-                                            sub: window.net.live && window.net.live.tailscaleIp ? ("Your Tailscale IP: " + window.net.live.tailscaleIp) : "Private network between your devices"
-                                            Toggle { checked: window.net.tailscale !== false; onToggled: on => window.netAction(["tailscale", on ? "on" : "off"], on ? "Tailscale on" : "Tailscale off", n => { n.tailscale = on; return n; }) }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Wi-Fi privacy"
-                                        icon: window.iWifi
-                                        tint: window.peach
-                                        subtitle: "Hide your laptop's real hardware address (MAC) from Wi-Fi networks."
-                                        Segmented {
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Wi-Fi privacy"
+                                            icon: window.iWifi
                                             tint: window.peach
-                                            options: [{ key: "preserve", label: "Real" }, { key: "stable", label: "Per network" }, { key: "random", label: "Every time" }]
-                                            current: window.net.mac || "preserve"
-                                            onPicked: key => window.netAction(["mac", key], "", n => { n.mac = key; return n; })
+                                            subtitle: "Hide your laptop's real hardware address (MAC) from Wi-Fi networks."
+                                            Segmented {
+                                                tint: window.peach
+                                                options: [{ key: "preserve", label: "Real" }, { key: "stable", label: "Per network" }, { key: "random", label: "Every time" }]
+                                                current: window.net.mac || "preserve"
+                                                onPicked: key => window.netAction(["mac", key], "", n => { n.mac = key; return n; })
+                                            }
+                                            Text {
+                                                visible: (window.net.mac || "preserve") !== (window.net.appliedMac || "preserve")
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Takes effect after you Apply."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
+                                            }
                                         }
-                                        Text {
-                                            visible: (window.net.mac || "preserve") !== (window.net.appliedMac || "preserve")
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Takes effect after you Apply."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold; color: window.peach
+                                    }
+                                }
+
+                                Flickable {
+                                    id: netRightFlick
+                                    Layout.preferredWidth: window.s(400)
+                                    Layout.maximumWidth: window.s(400)
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: netRight.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: netRight
+                                        width: netRightFlick.width - window.s(4)
+                                        spacing: window.s(14)
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Private DNS"
+                                            icon: window.iDns
+                                            tint: window.blue
+                                            subtitle: "Who looks up website names for you. Everything except Automatic is encrypted."
+
+                                            Repeater {
+                                                model: window.dnsModes
+                                                delegate: Rectangle {
+                                                    id: ndm
+                                                    required property var modelData
+                                                    readonly property bool on: window.net.dns === modelData.key
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: window.s(46)
+                                                    radius: window.s(11)
+                                                    color: ndm.on ? window.alpha(window.blue, 0.16) : (ndmMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent")
+                                                    border.width: ndm.on ? 1 : 0; border.color: window.alpha(window.blue, 0.45)
+                                                    RowLayout {
+                                                        anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(12)
+                                                        spacing: window.s(11)
+                                                        Rectangle {
+                                                            Layout.preferredWidth: window.s(16); Layout.preferredHeight: window.s(16); radius: width / 2
+                                                            color: "transparent"; border.width: window.s(2); border.color: ndm.on ? window.blue : window.overlay0
+                                                            Rectangle { anchors.centerIn: parent; width: window.s(8); height: width; radius: width / 2; color: window.blue; visible: ndm.on }
+                                                        }
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
+                                                            Text { text: ndm.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: ndm.modelData.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                        }
+                                                        Text { visible: ndm.modelData.key !== "auto"; text: window.iLock; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: ndm.on ? window.blue : window.overlay0 }
+                                                    }
+                                                    MouseArea { id: ndmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setDns(ndm.modelData.key) }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Field {
+                                                    id: nextdnsField
+                                                    Layout.fillWidth: true
+                                                    placeholder: window.net.nextdnsId ? "NextDNS ID saved · paste to change" : "Your NextDNS ID (like e1b2c3)"
+                                                    onAccepted: saveNextdns.clicked()
+                                                }
+                                                Btn {
+                                                    id: saveNextdns
+                                                    label: "Save"; tint: window.blue
+                                                    enabled: /^[a-fA-F0-9]{6}$/.test(nextdnsField.text.trim())
+                                                    onClicked: { window.netAction(["nextdns-id", nextdnsField.text.trim()], "NextDNS on", n => { n.dns = "nextdns"; n.nextdnsId = true; return n; }); nextdnsField.text = ""; }
+                                                }
+                                            }
                                         }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Tor"
+                                            icon: window.iIncognito
+                                            tint: window.mauve
+                                            SettingRow {
+                                                label: "Tor service"
+                                                sub: window.net.live && window.net.live.tor ? "Running · apps can use 127.0.0.1:9050" : "Off"
+                                                Toggle { checked: window.net.tor !== false; onToggled: on => window.netAction(["tor", on ? "on" : "off"], on ? "Tor on" : "Tor off", n => { n.tor = on; return n; }) }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "Tor Browser has Tor built in, so it works even with this off."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                                            }
+                                            Btn {
+                                                visible: window.net.torBrowser === true
+                                                Layout.fillWidth: true; label: "Open Tor Browser"; icon: window.iIncognito; tint: window.mauve
+                                                onClicked: Quickshell.execDetached(["tor-browser"])
+                                            }
+                                        }
+
                                     }
                                 }
                             }
-
-                            Flickable {
-                                id: netRightFlick
-                                Layout.preferredWidth: window.s(400)
-                                Layout.maximumWidth: window.s(400)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: netRight.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: netRight
-                                    width: netRightFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Private DNS"
-                                        icon: window.iDns
-                                        tint: window.blue
-                                        subtitle: "Who looks up website names for you. Everything except Automatic is encrypted."
-
-                                        Repeater {
-                                            model: window.dnsModes
-                                            delegate: Rectangle {
-                                                id: ndm
-                                                required property var modelData
-                                                readonly property bool on: window.net.dns === modelData.key
-                                                Layout.fillWidth: true
-                                                implicitHeight: window.s(46)
-                                                radius: window.s(11)
-                                                color: ndm.on ? window.alpha(window.blue, 0.16) : (ndmMa.containsMouse ? window.alpha(window.surface1, 0.4) : "transparent")
-                                                border.width: ndm.on ? 1 : 0; border.color: window.alpha(window.blue, 0.45)
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: window.s(12); anchors.rightMargin: window.s(12)
-                                                    spacing: window.s(11)
-                                                    Rectangle {
-                                                        Layout.preferredWidth: window.s(16); Layout.preferredHeight: window.s(16); radius: width / 2
-                                                        color: "transparent"; border.width: window.s(2); border.color: ndm.on ? window.blue : window.overlay0
-                                                        Rectangle { anchors.centerIn: parent; width: window.s(8); height: width; radius: width / 2; color: window.blue; visible: ndm.on }
-                                                    }
-                                                    ColumnLayout {
-                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 100000; spacing: 0
-                                                        Text { text: ndm.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: ndm.modelData.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                    }
-                                                    Text { visible: ndm.modelData.key !== "auto"; text: window.iLock; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); color: ndm.on ? window.blue : window.overlay0 }
-                                                }
-                                                MouseArea { id: ndmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setDns(ndm.modelData.key) }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Field {
-                                                id: nextdnsField
-                                                Layout.fillWidth: true
-                                                placeholder: window.net.nextdnsId ? "NextDNS ID saved · paste to change" : "Your NextDNS ID (like e1b2c3)"
-                                                onAccepted: saveNextdns.clicked()
-                                            }
-                                            Btn {
-                                                id: saveNextdns
-                                                label: "Save"; tint: window.blue
-                                                enabled: /^[a-fA-F0-9]{6}$/.test(nextdnsField.text.trim())
-                                                onClicked: { window.netAction(["nextdns-id", nextdnsField.text.trim()], "NextDNS on", n => { n.dns = "nextdns"; n.nextdnsId = true; return n; }); nextdnsField.text = ""; }
-                                            }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Tor"
-                                        icon: window.iIncognito
-                                        tint: window.mauve
-                                        SettingRow {
-                                            label: "Tor service"
-                                            sub: window.net.live && window.net.live.tor ? "Running · apps can use 127.0.0.1:9050" : "Off"
-                                            Toggle { checked: window.net.tor !== false; onToggled: on => window.netAction(["tor", on ? "on" : "off"], on ? "Tor on" : "Tor off", n => { n.tor = on; return n; }) }
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Tor Browser has Tor built in, so it works even with this off."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
-                                        }
-                                        Btn {
-                                            visible: window.net.torBrowser === true
-                                            Layout.fillWidth: true; label: "Open Tor Browser"; icon: window.iIncognito; tint: window.mauve
-                                            onClicked: Quickshell.execDetached(["tor-browser"])
-                                        }
-                                    }
-
-                                }
                             }
                         }
 
                         // =====================================================
                         // KEYS & VPN
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pKeys
+                            active: window.tab === window.pKeys
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pKeys
 
-                            // ---- VPN ----
-                            Flickable {
-                                id: vpnFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: vpnCol.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                // ---- VPN ----
+                                Flickable {
+                                    id: vpnFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: vpnCol.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                                ColumnLayout {
-                                    id: vpnCol
-                                    width: vpnFlick.width - window.s(4)
-                                    spacing: window.s(14)
+                                    ColumnLayout {
+                                        id: vpnCol
+                                        width: vpnFlick.width - window.s(4)
+                                        spacing: window.s(14)
 
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "VPN profiles"
-                                        icon: window.iVpn
-                                        tint: window.green
-                                        subtitle: "Import a WireGuard file from Proton VPN, Mullvad, IVPN or any other WireGuard provider."
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "VPN profiles"
+                                            icon: window.iVpn
+                                            tint: window.green
+                                            subtitle: "Import a WireGuard file from Proton VPN, Mullvad, IVPN or any other WireGuard provider."
 
-                                        Text {
-                                            text: "FOUND IN YOUR DOWNLOADS"
-                                            visible: window.vpnFiles.length > 0
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                        }
-                                        Repeater {
-                                            model: window.vpnFiles
-                                            delegate: Rectangle {
-                                                id: vf
-                                                required property var modelData
+                                            Text {
+                                                text: "FOUND IN YOUR DOWNLOADS"
+                                                visible: window.vpnFiles.length > 0
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                            Repeater {
+                                                model: window.vpnFiles
+                                                delegate: Rectangle {
+                                                    id: vf
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: window.s(58)
+                                                    radius: window.s(12)
+                                                    color: window.alpha(window.green, 0.08)
+                                                    border.width: 1; border.color: window.alpha(window.green, 0.25)
+                                                    RowLayout {
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: window.s(13); anchors.rightMargin: window.s(10)
+                                                        spacing: window.s(12)
+                                                        Text { text: window.iDown; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: window.green }
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: 0
+                                                            Text { Layout.fillWidth: true; elide: Text.ElideMiddle; text: vf.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                            Text { text: "server " + (vf.modelData.endpoint || "?") + "  ·  " + vf.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                        }
+                                                        Btn {
+                                                            primary: true; tint: window.green
+                                                            label: "Import"; icon: window.iLock
+                                                            busy: importCmd.running
+                                                            onClicked: window.importVpn(vf.modelData.path)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // nothing found: how to get one
+                                            Rectangle {
+                                                visible: window.vpnFiles.length === 0
                                                 Layout.fillWidth: true
-                                                Layout.preferredHeight: window.s(58)
+                                                Layout.preferredHeight: howCol.implicitHeight + window.s(24)
                                                 radius: window.s(12)
-                                                color: window.alpha(window.green, 0.08)
-                                                border.width: 1; border.color: window.alpha(window.green, 0.25)
-                                                RowLayout {
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: window.s(13); anchors.rightMargin: window.s(10)
+                                                color: window.alpha(window.surface1, 0.3)
+                                                ColumnLayout {
+                                                    id: howCol
+                                                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                                    anchors.margins: window.s(12)
+                                                    spacing: window.s(4)
+                                                    Text { text: "How to get one (Proton VPN)"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                    Text {
+                                                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                        text: "1. Go to account.protonvpn.com → Downloads\n2. Under WireGuard configuration, pick Linux and a server\n3. Download the .conf file. It shows up here automatically."
+                                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.25
+                                                    }
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(8)
+                                                Field {
+                                                    id: manualPath; key: "manualPath"
+                                                    Layout.fillWidth: true
+                                                    icon: window.iDown
+                                                    placeholder: "…or paste a path: ~/somewhere/proton.conf"
+                                                    onAccepted: window.importVpn(text)
+                                                }
+                                                Btn { label: "Import"; tint: window.green; enabled: manualPath.text.trim() !== ""; onClicked: window.importVpn(manualPath.text) }
+                                            }
+
+                                            // delete-original toggle
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: window.s(10)
+                                                Rectangle {
+                                                    Layout.preferredWidth: window.s(38); Layout.preferredHeight: window.s(22)
+                                                    radius: height / 2
+                                                    color: window.deleteOriginal ? window.green : window.alpha(window.surface2, 0.8)
+                                                    Behavior on color { ColorAnimation { duration: 160 } }
+                                                    Rectangle {
+                                                        width: window.s(16); height: width; radius: width / 2
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        x: window.deleteOriginal ? parent.width - width - window.s(3) : window.s(3)
+                                                        color: window.crust
+                                                        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                                    }
+                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.deleteOriginal = !window.deleteOriginal }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                    text: "Delete the file from Downloads after importing (it contains your private key)"
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                }
+                                            }
+
+                                            Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06); visible: window.vpnProfiles.length > 0 }
+                                            Text {
+                                                text: "IMPORTED"
+                                                visible: window.vpnProfiles.length > 0
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
+                                            }
+                                            Repeater {
+                                                model: window.vpnProfiles
+                                                delegate: RowLayout {
+                                                    id: vp
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
                                                     spacing: window.s(12)
-                                                    Text { text: window.iDown; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(20); color: window.green }
+                                                    Text { text: window.iLock; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.green }
                                                     ColumnLayout {
                                                         Layout.fillWidth: true
                                                         spacing: 0
-                                                        Text { Layout.fillWidth: true; elide: Text.ElideMiddle; text: vf.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                        Text { text: "server " + (vf.modelData.endpoint || "?") + "  ·  " + vf.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                        Text { text: vp.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Text { text: "imported " + vp.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
                                                     }
-                                                    Btn {
-                                                        primary: true; tint: window.green
-                                                        label: "Import"; icon: window.iLock
-                                                        busy: importCmd.running
-                                                        onClicked: window.importVpn(vf.modelData.path)
-                                                    }
+                                                    Btn { icon: window.iDelete; tint: window.red; confirm: true; confirmLabel: "Delete?"; onClicked: window.removeSecret(vp.modelData.name) }
                                                 }
-                                            }
-                                        }
-
-                                        // nothing found: how to get one
-                                        Rectangle {
-                                            visible: window.vpnFiles.length === 0
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: howCol.implicitHeight + window.s(24)
-                                            radius: window.s(12)
-                                            color: window.alpha(window.surface1, 0.3)
-                                            ColumnLayout {
-                                                id: howCol
-                                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                                anchors.margins: window.s(12)
-                                                spacing: window.s(4)
-                                                Text { text: "How to get one (Proton VPN)"; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                Text {
-                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                    text: "1. Go to account.protonvpn.com → Downloads\n2. Under WireGuard configuration, pick Linux and a server\n3. Download the .conf file. It shows up here automatically."
-                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.25
-                                                }
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(8)
-                                            Field {
-                                                id: manualPath
-                                                Layout.fillWidth: true
-                                                icon: window.iDown
-                                                placeholder: "…or paste a path: ~/somewhere/proton.conf"
-                                                onAccepted: window.importVpn(text)
-                                            }
-                                            Btn { label: "Import"; tint: window.green; enabled: manualPath.text.trim() !== ""; onClicked: window.importVpn(manualPath.text) }
-                                        }
-
-                                        // delete-original toggle
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: window.s(10)
-                                            Rectangle {
-                                                Layout.preferredWidth: window.s(38); Layout.preferredHeight: window.s(22)
-                                                radius: height / 2
-                                                color: window.deleteOriginal ? window.green : window.alpha(window.surface2, 0.8)
-                                                Behavior on color { ColorAnimation { duration: 160 } }
-                                                Rectangle {
-                                                    width: window.s(16); height: width; radius: width / 2
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    x: window.deleteOriginal ? parent.width - width - window.s(3) : window.s(3)
-                                                    color: window.crust
-                                                    Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                                }
-                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.deleteOriginal = !window.deleteOriginal }
                                             }
                                             Text {
+                                                visible: window.vpnProfiles.length > 0
                                                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                                text: "Delete the file from Downloads after importing (it contains your private key)"
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                text: "Next Sakura update: pick which profile the VPN button in your bar uses."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.italic: true; color: window.overlay1
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // ---- Keys ----
+                                Flickable {
+                                    id: keyFlick
+                                    Layout.preferredWidth: window.s(400)
+                                    Layout.maximumWidth: window.s(400)
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: keyCol.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                    ColumnLayout {
+                                        id: keyCol
+                                        width: keyFlick.width - window.s(4)
+                                        spacing: window.s(14)
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Private keys"
+                                            icon: window.iKey
+                                            tint: window.peach
+                                            subtitle: "API keys, tokens, DNS profile IDs. Anything you don't want on GitHub."
+
+                                            Field { id: keyName; key: "keyName"; Layout.fillWidth: true; placeholder: "Name (e.g. nextdns-id)" ; onAccepted: keyValue.input.forceActiveFocus() }
+                                            Field { id: keyValue; key: "keyValue"; Layout.fillWidth: true; placeholder: "Value"; password: true; onAccepted: window.saveKey(keyName.text, keyValue.text) }
+                                            Btn {
+                                                Layout.alignment: Qt.AlignRight
+                                                primary: true; tint: window.peach
+                                                label: "Save key"; icon: window.iLock
+                                                busy: secretSetCmd.running
+                                                enabled: keyName.text.trim() !== "" && keyValue.text !== ""
+                                                onClicked: window.saveKey(keyName.text, keyValue.text)
+                                            }
+
+                                            Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06); visible: window.keyList.length > 0 }
+                                            Repeater {
+                                                model: window.keyList
+                                                delegate: RowLayout {
+                                                    id: kr
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    spacing: window.s(12)
+                                                    Text { text: window.iKey; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(17); color: window.peach }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 0
+                                                        Text { text: kr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Text { text: "••••••••  ·  " + kr.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                    }
+                                                    Btn { icon: window.iDelete; tint: window.red; confirm: true; confirmLabel: "Delete?"; onClicked: window.removeSecret(kr.modelData.name) }
+                                                }
                                             }
                                         }
 
-                                        Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06); visible: window.vpnProfiles.length > 0 }
-                                        Text {
-                                            text: "IMPORTED"
-                                            visible: window.vpnProfiles.length > 0
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1
-                                        }
-                                        Repeater {
-                                            model: window.vpnProfiles
-                                            delegate: RowLayout {
-                                                id: vp
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                spacing: window.s(12)
-                                                Text { text: window.iLock; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(18); color: window.green }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: 0
-                                                    Text { text: vp.modelData.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Text { text: "imported " + vp.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                }
-                                                Btn { icon: window.iDelete; tint: window.red; confirm: true; confirmLabel: "Delete?"; onClicked: window.removeSecret(vp.modelData.name) }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "How your keys are kept safe"
+                                            icon: window.iInfo
+                                            tint: window.blue
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: "• Stored in /etc/sakura/secrets, outside your config folder, so they can never be pushed to GitHub.\n• Only root can read the values. You can see the names here, never the contents.\n• Values are never shown again after you save them."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
                                             }
-                                        }
-                                        Text {
-                                            visible: window.vpnProfiles.length > 0
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "Next Sakura update: pick which profile the VPN button in your bar uses."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.italic: true; color: window.overlay1
                                         }
                                     }
                                 }
                             }
-
-                            // ---- Keys ----
-                            Flickable {
-                                id: keyFlick
-                                Layout.preferredWidth: window.s(400)
-                                Layout.maximumWidth: window.s(400)
-                                Layout.fillHeight: true
-                                contentWidth: width
-                                contentHeight: keyCol.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-                                ColumnLayout {
-                                    id: keyCol
-                                    width: keyFlick.width - window.s(4)
-                                    spacing: window.s(14)
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Private keys"
-                                        icon: window.iKey
-                                        tint: window.peach
-                                        subtitle: "API keys, tokens, DNS profile IDs. Anything you don't want on GitHub."
-
-                                        Field { id: keyName; Layout.fillWidth: true; placeholder: "Name (e.g. nextdns-id)" ; onAccepted: keyValue.input.forceActiveFocus() }
-                                        Field { id: keyValue; Layout.fillWidth: true; placeholder: "Value"; password: true; onAccepted: window.saveKey(keyName.text, keyValue.text) }
-                                        Btn {
-                                            Layout.alignment: Qt.AlignRight
-                                            primary: true; tint: window.peach
-                                            label: "Save key"; icon: window.iLock
-                                            busy: secretSetCmd.running
-                                            enabled: keyName.text.trim() !== "" && keyValue.text !== ""
-                                            onClicked: window.saveKey(keyName.text, keyValue.text)
-                                        }
-
-                                        Rectangle { Layout.fillWidth: true; height: 1; color: window.alpha(window.text, 0.06); visible: window.keyList.length > 0 }
-                                        Repeater {
-                                            model: window.keyList
-                                            delegate: RowLayout {
-                                                id: kr
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                spacing: window.s(12)
-                                                Text { text: window.iKey; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(17); color: window.peach }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: 0
-                                                    Text { text: kr.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Text { text: "••••••••  ·  " + kr.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                                }
-                                                Btn { icon: window.iDelete; tint: window.red; confirm: true; confirmLabel: "Delete?"; onClicked: window.removeSecret(kr.modelData.name) }
-                                            }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "How your keys are kept safe"
-                                        icon: window.iInfo
-                                        tint: window.blue
-                                        Text {
-                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                                            text: "• Stored in /etc/sakura/secrets, outside your config folder, so they can never be pushed to GitHub.\n• Only root can read the values. You can see the names here, never the contents.\n• Values are never shown again after you save them."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0; lineHeight: 1.3
-                                        }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // ABOUT
                         // =====================================================
-                        Flickable {
-                            id: aboutFlick
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            visible: window.tab === window.pAbout
-                            contentWidth: width
-                            contentHeight: aboutCol.implicitHeight + window.s(10)
-                            clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            active: window.tab === window.pAbout
+                            visible: active
+                            sourceComponent: Component {
+                            Flickable {
+                                id: aboutFlick
+                                anchors.fill: parent
+                                visible: window.tab === window.pAbout
+                                contentWidth: width
+                                contentHeight: aboutCol.implicitHeight + window.s(10)
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                            component CreditRow: RowLayout {
-                                id: cr
-                                property string name: ""
-                                property string what: ""
-                                property string url: ""
-                                Layout.fillWidth: true
-                                spacing: window.s(10)
-                                Rectangle { Layout.preferredWidth: window.s(6); Layout.preferredHeight: window.s(6); radius: 3; color: window.pink }
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                                    spacing: 0
-                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: cr.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: cr.what; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                }
-                                Text {
-                                    visible: cr.url !== ""
-                                    text: "open ↗"
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Bold
-                                    color: crMa.containsMouse ? window.pink : window.overlay1
-                                    MouseArea { id: crMa; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.openUrl(cr.url) }
+                                    id: aboutCol
+                                    width: aboutFlick.width - window.s(10)
+                                    spacing: window.s(14)
+
+                                    // hero
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(210)
+                                        radius: window.s(20)
+                                        clip: true
+                                        border.width: 1; border.color: window.alpha(window.pink, 0.18)
+                                        gradient: Gradient {
+                                            GradientStop { position: 0.0; color: window.alpha(window.pink, 0.14) }
+                                            GradientStop { position: 1.0; color: window.alpha(window.crust, 0.6) }
+                                        }
+                                        ColumnLayout {
+                                            anchors.centerIn: parent
+                                            spacing: window.s(6)
+                                            Image {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                Layout.preferredWidth: window.s(120); Layout.preferredHeight: window.s(96)
+                                                source: "assets/sakura-logo.svg"
+                                                sourceSize.width: width * 2; sourceSize.height: height * 2
+                                                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+                                            }
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: "S A K U R A"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(22); font.weight: Font.Light
+                                                color: window.text
+                                            }
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: "Version " + (window.sakuraVersion || "…")
+                                                      + (window.status.nixos ? "  ·  NixOS " + window.status.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "")
+                                                      + "  ·  Hyprland"
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(14)
+                                        Layout.alignment: Qt.AlignTop
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            Layout.alignment: Qt.AlignTop
+                                            spacing: window.s(14)
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "Made by"
+                                                icon: window.iFlower
+                                                CreditRow { name: "wafflemuncher1"; what: "Creator of Sakura: the design, settings app, dock, search and everything Sakura."; url: "https://github.com/wafflemuncher1" }
+                                                Btn { Layout.fillWidth: true; primary: true; label: "Sakura on GitHub"; icon: window.iGit; onClicked: window.openUrl(window.repoUrl) }
+                                                Btn { Layout.fillWidth: true; label: "Report a problem"; icon: window.iAlert; onClicked: window.openUrl(window.repoUrl + "/issues") }
+                                                Btn { Layout.fillWidth: true; label: "Run first-time setup again"; icon: window.iFlower; onClicked: window.startSetup() }
+                                            }
+                                            Card {
+                                                Layout.fillWidth: true
+                                                title: "License"
+                                                icon: window.iInfo
+                                                tint: window.blue
+                                                subtitle: "Sakura is free software under the GNU AGPL v3 (or later). You can use, change and share it, as long as you keep it free and keep these credits."
+                                                Btn { Layout.fillWidth: true; label: "Read the license"; icon: window.iInfo; tint: window.blue; onClicked: window.openUrl(window.repoUrl + "/blob/main/LICENSE.md") }
+                                            }
+                                        }
+
+                                        Card {
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            Layout.alignment: Qt.AlignTop
+                                            title: "Built on"
+                                            icon: window.iLinux
+                                            tint: window.mauve
+                                            CreditRow { name: "Illia Miroshnichenko"; what: "The NixOS config Sakura started from"; url: "https://github.com/ilyamiro" }
+                                            CreditRow { name: "NixOS"; what: "The system underneath: reliable, with rollbacks"; url: "https://nixos.org" }
+                                            CreditRow { name: "Hyprland"; what: "The window manager and animations"; url: "https://hyprland.org" }
+                                            CreditRow { name: "Quickshell"; what: "Powers the bar, dock, search and this app"; url: "https://quickshell.org" }
+                                            CreditRow { name: "Matugen"; what: "Colors from your wallpaper"; url: "https://github.com/InioX/matugen" }
+                                            CreditRow { name: "Papirus icons"; what: "App icons in the App Library (GPL-3.0)"; url: "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme" }
+                                            CreditRow { name: "JetBrains Mono & Iosevka"; what: "The fonts"; url: "" }
+                                        }
+                                    }
                                 }
                             }
-
-                            ColumnLayout {
-                                id: aboutCol
-                                width: aboutFlick.width - window.s(10)
-                                spacing: window.s(14)
-
-                                // hero
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(210)
-                                    radius: window.s(20)
-                                    clip: true
-                                    border.width: 1; border.color: window.alpha(window.pink, 0.18)
-                                    gradient: Gradient {
-                                        GradientStop { position: 0.0; color: window.alpha(window.pink, 0.14) }
-                                        GradientStop { position: 1.0; color: window.alpha(window.crust, 0.6) }
-                                    }
-                                    ColumnLayout {
-                                        anchors.centerIn: parent
-                                        spacing: window.s(6)
-                                        Image {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            Layout.preferredWidth: window.s(120); Layout.preferredHeight: window.s(96)
-                                            source: "assets/sakura-logo.svg"
-                                            sourceSize.width: width * 2; sourceSize.height: height * 2
-                                            fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                                        }
-                                        Text {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "S A K U R A"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(22); font.weight: Font.Light
-                                            color: window.text
-                                        }
-                                        Text {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "Version " + (window.sakuraVersion || "…")
-                                                  + (window.status.nixos ? "  ·  NixOS " + window.status.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "")
-                                                  + "  ·  Hyprland"
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(14)
-                                    Layout.alignment: Qt.AlignTop
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        Layout.alignment: Qt.AlignTop
-                                        spacing: window.s(14)
-                                        Card {
-                                            Layout.fillWidth: true
-                                            title: "Made by"
-                                            icon: window.iFlower
-                                            CreditRow { name: "wafflemuncher1"; what: "Creator of Sakura: the design, settings app, dock, search and everything Sakura."; url: "https://github.com/wafflemuncher1" }
-                                            Btn { Layout.fillWidth: true; primary: true; label: "Sakura on GitHub"; icon: window.iGit; onClicked: window.openUrl(window.repoUrl) }
-                                            Btn { Layout.fillWidth: true; label: "Report a problem"; icon: window.iAlert; onClicked: window.openUrl(window.repoUrl + "/issues") }
-                                            Btn { Layout.fillWidth: true; label: "Run first-time setup again"; icon: window.iFlower; onClicked: window.startSetup() }
-                                        }
-                                        Card {
-                                            Layout.fillWidth: true
-                                            title: "License"
-                                            icon: window.iInfo
-                                            tint: window.blue
-                                            subtitle: "Sakura is free software under the GNU AGPL v3 (or later). You can use, change and share it, as long as you keep it free and keep these credits."
-                                            Btn { Layout.fillWidth: true; label: "Read the license"; icon: window.iInfo; tint: window.blue; onClicked: window.openUrl(window.repoUrl + "/blob/main/LICENSE.md") }
-                                        }
-                                    }
-
-                                    Card {
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        Layout.alignment: Qt.AlignTop
-                                        title: "Built on"
-                                        icon: window.iLinux
-                                        tint: window.mauve
-                                        CreditRow { name: "Illia Miroshnichenko"; what: "The NixOS config Sakura started from"; url: "https://github.com/ilyamiro" }
-                                        CreditRow { name: "NixOS"; what: "The system underneath: reliable, with rollbacks"; url: "https://nixos.org" }
-                                        CreditRow { name: "Hyprland"; what: "The window manager and animations"; url: "https://hyprland.org" }
-                                        CreditRow { name: "Quickshell"; what: "Powers the bar, dock, search and this app"; url: "https://quickshell.org" }
-                                        CreditRow { name: "Matugen"; what: "Colors from your wallpaper"; url: "https://github.com/InioX/matugen" }
-                                        CreditRow { name: "Papirus icons"; what: "App icons in the App Library (GPL-3.0)"; url: "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme" }
-                                        CreditRow { name: "JetBrains Mono & Iosevka"; what: "The fonts"; url: "" }
-                                    }
-                                }
                             }
                         }
 
                         // =====================================================
                         // SYSTEM
                         // =====================================================
-                        RowLayout {
+                        Loader {   // built only while this page is open
                             anchors.fill: parent
-                            spacing: window.s(16)
-                            visible: window.tab === window.pSystem
+                            active: window.tab === window.pSystem
+                            visible: active
+                            sourceComponent: Component {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: window.s(16)
+                                visible: window.tab === window.pSystem
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: window.s(12)
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(10)
-                                    Tile {
-                                        label: "NIXOS"; icon: window.iNix; tint: window.blue
-                                        value: window.status.nixos ? window.status.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "…"
-                                    }
-                                    Tile { label: "GENERATION"; icon: window.iHistory; tint: window.mauve; value: window.status.generation ? ("#" + window.status.generation) : "…" }
-                                    Tile {
-                                        label: "CONFIG"; icon: window.iBranch; tint: window.teal
-                                        value: window.status.uncommitted > 0 ? (window.status.uncommitted + " unsaved") : "backed up"
-                                        valueColor: window.status.uncommitted > 0 ? window.peach : window.text
-                                    }
-                                    Tile {
-                                        label: "PASSWORD"; icon: window.iLock; tint: window.peach
-                                        value: window.canSudo === null ? "…" : (window.canSudo ? "not needed" : "required")
-                                    }
-                                }
-
-                                // apply card
-                                Rectangle {
-                                    id: applyCard
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: applyRow.implicitHeight + window.s(30)
-                                    radius: window.s(16)
-                                    readonly property color stateColor: window.rebuilding ? window.yellow
-                                        : window.rb.state === "failed" ? window.red
-                                        : window.rb.state === "needs-password" ? window.peach
-                                        : window.pending ? window.pink : window.green
-                                    color: window.alpha(stateColor, 0.08)
-                                    border.width: 1; border.color: window.alpha(stateColor, 0.3)
-                                    Behavior on color { ColorAnimation { duration: 300 } }
-
-                                    RowLayout {
-                                        id: applyRow
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                        anchors.leftMargin: window.s(18); anchors.rightMargin: window.s(16)
-                                        spacing: window.s(14)
-                                        Text {
-                                            text: window.rebuilding ? window.iSpin : window.rb.state === "failed" ? window.iAlert : window.pending ? window.iRefresh : window.iCheck
-                                            font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(30)
-                                            color: applyCard.stateColor
-                                            RotationAnimation on rotation { running: window.rebuilding; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
-                                            onTextChanged: if (!window.rebuilding) rotation = 0
-                                        }
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            spacing: window.s(2)
-                                            Text {
-                                                Layout.fillWidth: true; elide: Text.ElideRight
-                                                text: window.rebuilding ? (window.rb.message || "Working…")
-                                                    : window.status.firstApply ? "Apply once to finish setting up Sakura"
-                                                    : window.pending ? "Changes to apply"
-                                                    : window.rb.state === "failed" ? window.rb.message
-                                                    : "Everything is applied"
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
-                                            }
-                                            Text {
-                                                Layout.fillWidth: true; elide: Text.ElideRight
-                                                text: window.rebuilding ? "Safe to close this, you'll get a notification."
-                                                    : (window.addedApps.length + window.removedApps.length > 0)
-                                                        ? ((window.addedApps.length ? "+ " + window.addedApps.join(", ") : "") + (window.addedApps.length && window.removedApps.length ? "   " : "") + (window.removedApps.length ? "− " + window.removedApps.join(", ") : ""))
-                                                    : window.rb.state === "failed" ? "Your system wasn't changed. The log below says why."
-                                                    : "Apply builds your system from your config. If anything fails, nothing changes."
-                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
-                                            }
-                                        }
-                                        Btn {
-                                            label: "Test build"; icon: window.iTest; tint: window.blue
-                                            enabled: !window.rebuilding
-                                            onClicked: window.startRebuild("dry")
-                                        }
-                                        Btn {
-                                            primary: true
-                                            label: window.rebuilding ? "Working" : "Apply changes"
-                                            icon: window.iRefresh
-                                            busy: window.rebuilding
-                                            onClicked: window.startRebuild("switch")
-                                        }
-                                    }
-                                }
-
-                                // log
-                                Rectangle {
+                                ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
-                                    radius: window.s(16)
-                                    color: window.alpha(window.crust, 0.7)
-                                    border.width: 1; border.color: window.alpha(window.text, 0.05)
+                                    spacing: window.s(12)
 
                                     RowLayout {
-                                        id: logHead
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                        anchors.margins: window.s(14)
-                                        spacing: window.s(8)
-                                        Text { text: window.iConsole; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.overlay1 }
-                                        Text { text: "LOG"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
-                                        Item { Layout.fillWidth: true }
-                                        Text {
-                                            text: window.rb.mode ? (window.rb.mode === "dry-build" ? "test build" : window.rb.mode === "switch" ? "apply" : window.rb.mode) : ""
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay0
+                                        Layout.fillWidth: true
+                                        spacing: window.s(10)
+                                        Tile {
+                                            label: "NIXOS"; icon: window.iNix; tint: window.blue
+                                            value: window.status.nixos ? window.status.nixos.split(" ")[0].split(".").slice(0, 2).join(".") : "…"
+                                        }
+                                        Tile { label: "GENERATION"; icon: window.iHistory; tint: window.mauve; value: window.status.generation ? ("#" + window.status.generation) : "…" }
+                                        Tile {
+                                            label: "CONFIG"; icon: window.iBranch; tint: window.teal
+                                            value: window.status.uncommitted > 0 ? (window.status.uncommitted + " unsaved") : "backed up"
+                                            valueColor: window.status.uncommitted > 0 ? window.peach : window.text
+                                        }
+                                        Tile {
+                                            label: "PASSWORD"; icon: window.iLock; tint: window.peach
+                                            value: window.canSudo === null ? "…" : (window.canSudo ? "not needed" : "required")
                                         }
                                     }
 
-                                    Flickable {
-                                        id: logFlick
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                        anchors.top: logHead.bottom
-                                        anchors.margins: window.s(14); anchors.topMargin: window.s(8)
-                                        contentHeight: logEdit.implicitHeight
-                                        contentWidth: width
-                                        clip: true
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                    // apply card
+                                    Rectangle {
+                                        id: applyCard
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: applyRow.implicitHeight + window.s(30)
+                                        radius: window.s(16)
+                                        readonly property color stateColor: window.rebuilding ? window.yellow
+                                            : window.rb.state === "failed" ? window.red
+                                            : window.rb.state === "needs-password" ? window.peach
+                                            : window.pending ? window.pink : window.green
+                                        color: window.alpha(stateColor, 0.08)
+                                        border.width: 1; border.color: window.alpha(stateColor, 0.3)
+                                        Behavior on color { ColorAnimation { duration: 300 } }
 
-                                        TextEdit {
-                                            id: logEdit
-                                            width: logFlick.width - window.s(10)
-                                            readOnly: true
-                                            selectByMouse: true
-                                            wrapMode: TextEdit.WrapAnywhere
-                                            textFormat: TextEdit.PlainText
-                                            text: window.logText !== "" ? window.logText : "Nothing here yet. Apply or test-build and the output shows up live."
-                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11)
-                                            color: window.logText !== "" ? window.subtext1 : window.overlay0
-                                            selectionColor: window.alpha(window.pink, 0.35)
-                                            onTextChanged: {
-                                                if (logFlick.atYEnd || window.rebuilding)
-                                                    Qt.callLater(() => { logFlick.contentY = Math.max(0, logFlick.contentHeight - logFlick.height); });
+                                        RowLayout {
+                                            id: applyRow
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: window.s(18); anchors.rightMargin: window.s(16)
+                                            spacing: window.s(14)
+                                            Text {
+                                                text: window.rebuilding ? window.iSpin : window.rb.state === "failed" ? window.iAlert : window.pending ? window.iRefresh : window.iCheck
+                                                font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(30)
+                                                color: applyCard.stateColor
+                                                RotationAnimation on rotation { running: window.rebuilding; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
+                                                onTextChanged: if (!window.rebuilding) rotation = 0
                                             }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                spacing: window.s(2)
+                                                Text {
+                                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                                    text: window.rebuilding ? (window.rb.message || "Working…")
+                                                        : window.status.firstApply ? "Apply once to finish setting up Sakura"
+                                                        : window.pending ? "Changes to apply"
+                                                        : window.rb.state === "failed" ? window.rb.message
+                                                        : "Everything is applied"
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.text
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                                    text: window.rebuilding ? "Safe to close this, you'll get a notification."
+                                                        : (window.addedApps.length + window.removedApps.length > 0)
+                                                            ? ((window.addedApps.length ? "+ " + window.addedApps.join(", ") : "") + (window.addedApps.length && window.removedApps.length ? "   " : "") + (window.removedApps.length ? "− " + window.removedApps.join(", ") : ""))
+                                                        : window.rb.state === "failed" ? "Your system wasn't changed. The log below says why."
+                                                        : "Apply builds your system from your config. If anything fails, nothing changes."
+                                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                                }
+                                            }
+                                            Btn {
+                                                label: "Test build"; icon: window.iTest; tint: window.blue
+                                                enabled: !window.rebuilding
+                                                onClicked: window.startRebuild("dry")
+                                            }
+                                            Btn {
+                                                primary: true
+                                                label: window.rebuilding ? "Working" : "Apply changes"
+                                                icon: window.iRefresh
+                                                busy: window.rebuilding
+                                                onClicked: window.startRebuild("switch")
+                                            }
+                                        }
+                                    }
+
+                                    // log
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: window.s(16)
+                                        color: window.alpha(window.crust, 0.7)
+                                        border.width: 1; border.color: window.alpha(window.text, 0.05)
+
+                                        RowLayout {
+                                            id: logHead
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                            anchors.margins: window.s(14)
+                                            spacing: window.s(8)
+                                            Text { text: window.iConsole; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(16); color: window.overlay1 }
+                                            Text { text: "LOG"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.overlay1 }
+                                            Item { Layout.fillWidth: true }
+                                            Text {
+                                                text: window.rb.mode ? (window.rb.mode === "dry-build" ? "test build" : window.rb.mode === "switch" ? "apply" : window.rb.mode) : ""
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay0
+                                            }
+                                        }
+
+                                        Flickable {
+                                            id: logFlick
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                            anchors.top: logHead.bottom
+                                            anchors.margins: window.s(14); anchors.topMargin: window.s(8)
+                                            contentHeight: logEdit.implicitHeight
+                                            contentWidth: width
+                                            clip: true
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                                            TextEdit {
+                                                id: logEdit
+                                                width: logFlick.width - window.s(10)
+                                                readOnly: true
+                                                selectByMouse: true
+                                                wrapMode: TextEdit.WrapAnywhere
+                                                textFormat: TextEdit.PlainText
+                                                text: window.logText !== "" ? window.logText : "Nothing here yet. Apply or test-build and the output shows up live."
+                                                font.family: "JetBrains Mono"; font.pixelSize: window.s(11)
+                                                color: window.logText !== "" ? window.subtext1 : window.overlay0
+                                                selectionColor: window.alpha(window.pink, 0.35)
+                                                onTextChanged: {
+                                                    if (logFlick.atYEnd || window.rebuilding)
+                                                        Qt.callLater(() => { logFlick.contentY = Math.max(0, logFlick.contentHeight - logFlick.height); });
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // right column
+                                ColumnLayout {
+                                    Layout.preferredWidth: window.s(330)
+                                    Layout.maximumWidth: window.s(330)
+                                    Layout.fillWidth: false
+                                    Layout.fillHeight: true
+                                    spacing: window.s(12)
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        title: "System versions"
+                                        icon: window.iHistory
+                                        tint: window.mauve
+                                        subtitle: "Every apply saves a version. If something breaks, roll back, or pick an older one from the boot menu."
+
+                                        ListView {
+                                            id: gensList
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: window.s(150)
+                                            clip: true
+                                            spacing: window.s(3)
+                                            model: window.gens.slice(0, 15)
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                            delegate: Rectangle {
+                                                id: gen
+                                                required property var modelData
+                                                width: gensList.width - window.s(6)
+                                                height: window.s(34)
+                                                radius: window.s(9)
+                                                color: gen.modelData.current ? window.alpha(window.mauve, 0.15) : "transparent"
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
+                                                    spacing: window.s(10)
+                                                    Text { text: "#" + gen.modelData.gen; Layout.preferredWidth: window.s(48); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: gen.modelData.current ? window.mauve : window.text }
+                                                    Text { Layout.fillWidth: true; text: gen.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
+                                                    Text { visible: gen.modelData.current; text: "current"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.mauve }
+                                                }
+                                            }
+                                        }
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            label: "Roll back to the previous version"
+                                            icon: window.iRestore
+                                            tint: window.mauve
+                                            confirm: true
+                                            confirmLabel: "Click again to roll back"
+                                            enabled: !window.rebuilding && window.gens.length > 1
+                                            onClicked: window.rollback()
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Updates & space"
+                                        icon: window.iUpdate
+                                        tint: window.green
+                                        subtitle: (window.disk.free ? window.gb(window.disk.free) + " free of " + window.gb(window.disk.total) + ". " : "")
+                                                  + "Free up space deletes system versions older than 2 weeks."
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            primary: true; tint: window.green
+                                            readonly property bool updating: window.rebuilding && window.rb.mode === "update"
+                                            label: updating ? "Updating" : "Update everything"
+                                            icon: window.iUpdate
+                                            busy: updating
+                                            enabled: !window.rebuilding || updating
+                                            onClicked: window.startUpdate()
+                                        }
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            tint: window.peach
+                                            readonly property bool cleaning: window.rebuilding && window.rb.mode === "clean"
+                                            label: cleaning ? "Cleaning up" : "Free up space"
+                                            icon: window.iDelete
+                                            busy: cleaning
+                                            confirm: true
+                                            confirmLabel: "Click again to clean up"
+                                            enabled: !window.rebuilding || cleaning
+                                            onClicked: window.cleanUp()
+                                        }
+                                    }
+
+                                    Card {
+                                        Layout.fillWidth: true
+                                        title: "Back up to GitHub"
+                                        icon: window.iGit
+                                        tint: window.teal
+                                        subtitle: window.status.uncommitted > 0
+                                            ? (window.status.uncommitted + " changed file" + (window.status.uncommitted === 1 ? "" : "s") + " not on GitHub yet.")
+                                            : "Your config is backed up."
+                                        Field { id: gitMsg; key: "gitMsg"; Layout.fillWidth: true; placeholder: "What changed? (optional)"; onAccepted: window.saveToGit(text) }
+                                        Btn {
+                                            Layout.fillWidth: true
+                                            primary: true; tint: window.teal
+                                            label: window.saving ? "Saving" : "Save & push"
+                                            icon: window.iGit
+                                            busy: window.saving
+                                            onClicked: window.saveToGit(gitMsg.text)
                                         }
                                     }
                                 }
                             }
-
-                            // right column
-                            ColumnLayout {
-                                Layout.preferredWidth: window.s(330)
-                                Layout.maximumWidth: window.s(330)
-                                Layout.fillWidth: false
-                                Layout.fillHeight: true
-                                spacing: window.s(12)
-
-                                Card {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    title: "System versions"
-                                    icon: window.iHistory
-                                    tint: window.mauve
-                                    subtitle: "Every apply saves a version. If something breaks, roll back, or pick an older one from the boot menu."
-
-                                    ListView {
-                                        id: gensList
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: window.s(150)
-                                        clip: true
-                                        spacing: window.s(3)
-                                        model: window.gens.slice(0, 15)
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                        delegate: Rectangle {
-                                            id: gen
-                                            required property var modelData
-                                            width: gensList.width - window.s(6)
-                                            height: window.s(34)
-                                            radius: window.s(9)
-                                            color: gen.modelData.current ? window.alpha(window.mauve, 0.15) : "transparent"
-                                            RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: window.s(10); anchors.rightMargin: window.s(10)
-                                                spacing: window.s(10)
-                                                Text { text: "#" + gen.modelData.gen; Layout.preferredWidth: window.s(48); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: gen.modelData.current ? window.mauve : window.text }
-                                                Text { Layout.fillWidth: true; text: gen.modelData.date; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
-                                                Text { visible: gen.modelData.current; text: "current"; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); font.weight: Font.Black; color: window.mauve }
-                                            }
-                                        }
-                                    }
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        label: "Roll back to the previous version"
-                                        icon: window.iRestore
-                                        tint: window.mauve
-                                        confirm: true
-                                        confirmLabel: "Click again to roll back"
-                                        enabled: !window.rebuilding && window.gens.length > 1
-                                        onClicked: window.rollback()
-                                    }
-                                }
-
-                                Card {
-                                    Layout.fillWidth: true
-                                    title: "Updates & space"
-                                    icon: window.iUpdate
-                                    tint: window.green
-                                    subtitle: (window.disk.free ? window.gb(window.disk.free) + " free of " + window.gb(window.disk.total) + ". " : "")
-                                              + "Free up space deletes system versions older than 2 weeks."
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        primary: true; tint: window.green
-                                        readonly property bool updating: window.rebuilding && window.rb.mode === "update"
-                                        label: updating ? "Updating" : "Update everything"
-                                        icon: window.iUpdate
-                                        busy: updating
-                                        enabled: !window.rebuilding || updating
-                                        onClicked: window.startUpdate()
-                                    }
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        tint: window.peach
-                                        readonly property bool cleaning: window.rebuilding && window.rb.mode === "clean"
-                                        label: cleaning ? "Cleaning up" : "Free up space"
-                                        icon: window.iDelete
-                                        busy: cleaning
-                                        confirm: true
-                                        confirmLabel: "Click again to clean up"
-                                        enabled: !window.rebuilding || cleaning
-                                        onClicked: window.cleanUp()
-                                    }
-                                }
-
-                                Card {
-                                    Layout.fillWidth: true
-                                    title: "Back up to GitHub"
-                                    icon: window.iGit
-                                    tint: window.teal
-                                    subtitle: window.status.uncommitted > 0
-                                        ? (window.status.uncommitted + " changed file" + (window.status.uncommitted === 1 ? "" : "s") + " not on GitHub yet.")
-                                        : "Your config is backed up."
-                                    Field { id: gitMsg; Layout.fillWidth: true; placeholder: "What changed? (optional)"; onAccepted: window.saveToGit(text) }
-                                    Btn {
-                                        Layout.fillWidth: true
-                                        primary: true; tint: window.teal
-                                        label: window.saving ? "Saving" : "Save & push"
-                                        icon: window.iGit
-                                        busy: window.saving
-                                        onClicked: window.saveToGit(gitMsg.text)
-                                    }
-                                }
                             }
                         }
                     }
@@ -5872,498 +6015,470 @@ ColumnLayout {
             // =================================================================
             // FIRST-LOGIN SETUP (sakura open setup)
             // =================================================================
-            Item {
-                id: setupView
+            Loader {   // built only while this page is open
                 anchors.fill: parent
-                visible: window.setupMode
-
-                component StepTitle: ColumnLayout {
-                    property string title: ""
-                    property string sub: ""
-                    Layout.fillWidth: true
-                    spacing: window.s(6)
-                    Text { text: parent.title; font.family: "JetBrains Mono"; font.pixelSize: window.s(26); font.weight: Font.Black; color: window.text }
-                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: parent.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.subtext0; lineHeight: 1.25 }
-                }
-                component PickRow: Rectangle {
-                    id: pr
-                    property string label: ""
-                    property string sub: ""
-                    property bool sel: false
-                    signal picked()
-                    Layout.fillWidth: true
-                    implicitHeight: window.s(46)
-                    radius: window.s(12)
-                    color: pr.sel ? window.alpha(window.pink, 0.14) : (prMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
-                    border.width: 1; border.color: pr.sel ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: window.s(14); anchors.rightMargin: window.s(14)
-                        spacing: window.s(10)
-                        Rectangle {
-                            Layout.preferredWidth: window.s(16); Layout.preferredHeight: window.s(16); radius: width / 2
-                            color: "transparent"; border.width: 2; border.color: pr.sel ? window.pink : window.overlay0
-                            Rectangle { anchors.centerIn: parent; width: parent.width - window.s(8); height: width; radius: width / 2; color: window.pink; visible: pr.sel }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 0
-                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: pr.label; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                            Text { visible: pr.sub !== ""; Layout.fillWidth: true; elide: Text.ElideRight; text: pr.sub; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                        }
-                    }
-                    MouseArea { id: prMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pr.picked() }
-                }
-
-                ColumnLayout {
+                active: window.setupMode
+                visible: active
+                sourceComponent: Component {
+                Item {
+                    id: setupView
                     anchors.fill: parent
-                    anchors.margins: window.s(34)
-                    spacing: window.s(22)
+                    visible: window.setupMode
 
-                    // header: logo + progress
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: window.s(12)
-                        Image {
-                            Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(32)
-                            source: "assets/sakura-logo.svg"
-                            sourceSize.width: width * 2; sourceSize.height: height * 2
-                            fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                        }
-                        Text { text: "Sakura setup"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
-                        Item { Layout.fillWidth: true }
-                        Row {
-                            visible: window.setupStep > 0
-                            spacing: window.s(6)
-                            Repeater {
-                                model: window.setupStepNames.length - 1
-                                delegate: Rectangle {
-                                    required property int index
-                                    readonly property int stepNo: index + 1
-                                    width: stepNo === window.setupStep ? window.s(26) : window.s(8)
-                                    height: window.s(8); radius: height / 2
-                                    color: stepNo <= window.setupStep ? window.pink : window.alpha(window.text, 0.15)
-                                    Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                                }
-                            }
-                        }
-                        Text {
-                            visible: window.setupStep > 0
-                            text: window.setupStepNames[window.setupStep]
-                            font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext0
-                        }
-                    }
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: window.s(34)
+                        spacing: window.s(22)
 
-                    StackLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        currentIndex: window.setupStep
-
-                        // 0 · Welcome
-                        Item {
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                width: Math.min(parent.width, window.s(620))
-                                spacing: window.s(14)
-                                Image {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: window.s(190); Layout.preferredHeight: window.s(150)
-                                    source: "assets/sakura-logo.svg"
-                                    sourceSize.width: width * 2; sourceSize.height: height * 2
-                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                                }
-                                Text { Layout.alignment: Qt.AlignHCenter; text: "Welcome to Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(30); font.weight: Font.Black; color: window.text }
-                                Text {
-                                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; lineHeight: 1.3
-                                    text: "Let's set things up. It takes about a minute.\nOnly your name is needed. Skip anything else, and change any of it later in Settings."
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(13); color: window.subtext0
-                                }
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.topMargin: window.s(6)
-                                    implicitWidth: privRow.implicitWidth + window.s(28); implicitHeight: window.s(36); radius: height / 2
-                                    color: window.alpha(window.green, 0.1); border.width: 1; border.color: window.alpha(window.green, 0.3)
-                                    RowLayout {
-                                        id: privRow
-                                        anchors.centerIn: parent; spacing: window.s(8)
-                                        Text { text: window.iShield; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(15); color: window.green }
-                                        Text { text: "No accounts, no tracking. Nothing leaves your computer."; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.green }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 1 · You
+                        // header: logo + progress
                         RowLayout {
-                            spacing: window.s(30)
-                            ColumnLayout {
-                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                                spacing: window.s(16)
-                                StepTitle { title: "What should we call you?"; sub: "Shown on your Home page and lock screen. Your login name stays " + (window.profile.user || "the same") + "." }
-                                Field {
-                                    id: setupNameField
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: window.s(48)
-                                    icon: window.iUser
-                                    placeholder: "Your name"
-                                    onAccepted: window.setupNext()
-                                    Component.onCompleted: text = window.profile.name || ""
-                                    Connections { target: window; function onProfileChanged() { if (setupNameField.text === "") setupNameField.text = window.profile.name || ""; } }
-                                }
-                                Text { text: "The only thing that's required."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                            Layout.fillWidth: true
+                            spacing: window.s(12)
+                            Image {
+                                Layout.preferredWidth: window.s(40); Layout.preferredHeight: window.s(32)
+                                source: "assets/sakura-logo.svg"
+                                sourceSize.width: width * 2; sourceSize.height: height * 2
+                                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                             }
-                            ColumnLayout {
-                                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                                spacing: window.s(12)
-                                StepTitle { title: "A picture (optional)"; sub: window.avatarChoices.length ? "Pick one of your recent images, or add one later in Profile." : "No images found in Pictures, Downloads or Desktop. Add one later in Profile." }
-                                RowLayout {
-                                    spacing: window.s(14)
-                                    Rectangle {
-                                        Layout.preferredWidth: window.s(72); Layout.preferredHeight: window.s(72); radius: width / 2
-                                        color: window.alpha(window.pink, 0.16); clip: true
-                                        border.width: 2; border.color: window.alpha(window.pink, 0.4)
-                                        Image { anchors.fill: parent; anchors.margins: 2; visible: window.avatarUrl !== ""; source: window.avatarUrl; fillMode: Image.PreserveAspectCrop; sourceSize.width: 160; sourceSize.height: 160 }
-                                        Text { anchors.centerIn: parent; visible: window.avatarUrl === ""; text: (setupNameField.text.trim() || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.pink }
-                                    }
-                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Click an image to use it."; visible: window.avatarChoices.length > 0; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
-                                }
-                                Flow {
-                                    Layout.fillWidth: true
-                                    spacing: window.s(8)
-                                    Repeater {
-                                        model: window.avatarChoices.slice(0, 10)
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            width: window.s(56); height: width; radius: window.s(12); clip: true
-                                            color: window.alpha(window.surface0, 0.6)
-                                            border.width: avMa.containsMouse ? 2 : 1; border.color: avMa.containsMouse ? window.pink : window.alpha(window.text, 0.08)
-                                            Image { anchors.fill: parent; anchors.margins: 1; source: "file://" + modelData; fillMode: Image.PreserveAspectCrop; sourceSize.width: 120; sourceSize.height: 120; asynchronous: true }
-                                            MouseArea { id: avMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(modelData) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2 · Region
-                        ColumnLayout {
-                            spacing: window.s(18)
-                            StepTitle { title: "Where are you?"; sub: "Your time zone and keyboard. Nothing is detected or sent anywhere. Skip to keep what you have." }
-                            RowLayout {
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                spacing: window.s(24)
-                                ColumnLayout {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                                    spacing: window.s(10)
-                                    Text { text: window.iClock + "  Time zone"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
-                                    Text { text: "Now: " + (window.setupTz || "…").replace(/_/g, " "); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.pink; font.weight: Font.Bold }
-                                    Field {
-                                        id: setupTzField
-                                        Layout.fillWidth: true
-                                        icon: window.iSearch
-                                        placeholder: "Search a city, like Chicago or Berlin"
-                                        onTextChanged: window.setupTzQuery = text
-                                    }
-                                    Repeater {
-                                        model: window.setupTzMatches
-                                        delegate: PickRow {
-                                            required property var modelData
-                                            label: modelData.split("/").pop().replace(/_/g, " ")
-                                            sub: modelData.replace(/_/g, " ")
-                                            sel: modelData === window.setupTz
-                                            onPicked: window.setupSetTz(modelData)
-                                        }
-                                    }
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                                    spacing: window.s(10)
-                                    Text { text: window.iKeyboard + "  Keyboard"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: window.s(6)
-                                        Repeater {
-                                            model: window.layoutCodes
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                width: kbRow.implicitWidth + window.s(20); height: window.s(32); radius: height / 2
-                                                color: window.alpha(window.pink, 0.14); border.width: 1; border.color: window.alpha(window.pink, 0.4)
-                                                RowLayout {
-                                                    id: kbRow
-                                                    anchors.centerIn: parent; spacing: window.s(8)
-                                                    Text { text: window.layoutName(modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
-                                                    Text {
-                                                        visible: window.layoutCodes.length > 1
-                                                        text: "✕"; font.pixelSize: window.s(11); color: kbx.containsMouse ? window.red : window.overlay1
-                                                        MouseArea { id: kbx; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(modelData) }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Field {
-                                        id: setupKbField
-                                        Layout.fillWidth: true
-                                        icon: window.iSearch
-                                        placeholder: "Add a layout, like German or Dvorak"
-                                        onTextChanged: window.setupKbQuery = text
-                                    }
-                                    Repeater {
-                                        model: window.setupKbMatches
-                                        delegate: PickRow {
-                                            required property var modelData
-                                            label: modelData.name
-                                            sub: modelData.code
-                                            onPicked: { window.addLayout(modelData.code); setupKbField.text = ""; }
-                                        }
-                                    }
-                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "With more than one, switch with Alt + Shift."; visible: window.layoutCodes.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
-                                }
-                            }
-                        }
-
-                        // 3 · Look
-                        ColumnLayout {
-                            spacing: window.s(18)
-                            StepTitle { title: "Make it yours"; sub: "Colors, the bar and the dock. You'll see changes right away." }
-                            Card {
-                                Layout.fillWidth: true
-                                title: "Colors"
-                                icon: window.iPalette
-                                RowLayout {
-                                    spacing: window.s(8)
-                                    PickRow { Layout.fillWidth: false; Layout.preferredWidth: window.s(230); label: "From my wallpaper"; sub: "Changes with your wallpaper"; sel: window.theme.mode !== "accent"; onPicked: window.setTheme("mode", "wallpaper") }
-                                    Repeater {
-                                        model: window.accentSwatches
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            readonly property bool sel: window.theme.mode === "accent" && String(window.theme.accent).toLowerCase() === modelData
-                                            Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34); radius: width / 2
-                                            color: modelData
-                                            border.width: sel ? 3 : 0; border.color: window.text
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("accent", modelData) }
-                                        }
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: window.s(14)
-                                Card {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1
-                                    title: "Bar"
-                                    icon: window.iBar
-                                    tint: window.blue
-                                    Segmented {
-                                        tint: window.blue
-                                        options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
-                                        current: window.bar.position || "top"
-                                        onPicked: key => window.setUi("bar.position", key)
-                                    }
-                                }
-                                Card {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1
-                                    title: "Dock"
-                                    icon: window.iApps
-                                    tint: window.mauve
-                                    Segmented {
-                                        tint: window.mauve
-                                        options: [{ key: "off", label: "Off" }, { key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
-                                        current: window.dockCfg.enabled === false ? "off" : (window.dockCfg.mode || "hover")
-                                        onPicked: key => {
-                                            if (key === "off") window.setUi("dock.enabled", false);
-                                            else { window.setUi("dock.enabled", true); window.setUi("dock.mode", key); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 4 · Apps
-                        ColumnLayout {
-                            spacing: window.s(16)
-                            StepTitle {
-                                title: "Pick some apps"
-                                sub: "Tick what you want, untick what you don't. They install when you finish. Thousands more are in the App Library."
-                            }
-                            Flickable {
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                contentWidth: width; contentHeight: appFlow.implicitHeight
-                                clip: true; boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                Flow {
-                                    id: appFlow
-                                    width: parent.width - window.s(8)
-                                    spacing: window.s(10)
-                                    Repeater {
-                                        model: window.setupAppList
-                                        delegate: Rectangle {
-                                            id: at
-                                            required property var modelData
-                                            readonly property bool picked: window.setupPicks.indexOf(modelData.attr) !== -1
-                                            width: (appFlow.width - window.s(10) * 3) / 4
-                                            height: window.s(58)
-                                            radius: window.s(14)
-                                            color: at.picked ? window.alpha(window.pink, 0.14) : (atMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
-                                            border.width: 1; border.color: at.picked ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.margins: window.s(10)
-                                                spacing: window.s(10)
-                                                Item {
-                                                    Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34)
-                                                    Image { id: atImg; anchors.fill: parent; source: at.modelData.icon ? "assets/apps/" + at.modelData.icon + ".svg" : ""; sourceSize.width: 68; sourceSize.height: 68; visible: status === Image.Ready }
-                                                    Rectangle { anchors.fill: parent; visible: atImg.status !== Image.Ready; radius: window.s(9); color: window.alpha(window.pink, 0.2)
-                                                        Text { anchors.centerIn: parent; text: at.modelData.name.charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.pink } }
-                                                }
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
-                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.desc; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
-                                                }
-                                                Rectangle {
-                                                    Layout.preferredWidth: window.s(20); Layout.preferredHeight: window.s(20); radius: window.s(6)
-                                                    color: at.picked ? window.pink : "transparent"; border.width: at.picked ? 0 : 2; border.color: window.overlay0
-                                                    Text { anchors.centerIn: parent; visible: at.picked; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13); color: window.crust }
-                                                }
-                                            }
-                                            MouseArea { id: atMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setupToggleApp(at.modelData.attr) }
-                                        }
+                            Text { text: "Sakura setup"; font.family: "JetBrains Mono"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                            Item { Layout.fillWidth: true }
+                            Row {
+                                visible: window.setupStep > 0
+                                spacing: window.s(6)
+                                Repeater {
+                                    model: window.setupStepNames.length - 1
+                                    delegate: Rectangle {
+                                        required property int index
+                                        readonly property int stepNo: index + 1
+                                        width: stepNo === window.setupStep ? window.s(26) : window.s(8)
+                                        height: window.s(8); radius: height / 2
+                                        color: stepNo <= window.setupStep ? window.pink : window.alpha(window.text, 0.15)
+                                        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                                     }
                                 }
                             }
                             Text {
-                                text: window.setupPicks.length + " picked"
-                                      + (window.setupAdds.length ? "  ·  " + window.setupAdds.length + " to install" : "")
-                                      + (window.setupRemoves.length ? "  ·  " + window.setupRemoves.length + " to remove" : "")
+                                visible: window.setupStep > 0
+                                text: window.setupStepNames[window.setupStep]
                                 font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext0
                             }
                         }
 
-                        // 5 · Privacy
-                        ColumnLayout {
-                            spacing: window.s(16)
-                            StepTitle { title: "Privacy"; sub: "All optional. Defaults are fine if you're not sure. VPNs can be added later in Keys & VPN." }
-                            RowLayout {
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                spacing: window.s(20)
+                        StackLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            currentIndex: window.setupStep
+
+                            // 0 · Welcome
+                            Item {
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                                    spacing: window.s(8)
-                                    Text { text: window.iShield + "  Private DNS"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
-                                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Who looks up website names for you. Encrypted options hide your browsing from your Wi-Fi and internet provider."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
-                                    Repeater {
-                                        model: window.dnsModes.filter(d => d.key !== "nextdns")
-                                        delegate: PickRow {
-                                            required property var modelData
-                                            label: modelData.label; sub: modelData.sub
-                                            sel: (window.net.dns || "auto") === modelData.key
-                                            onPicked: window.setDns(modelData.key)
-                                        }
-                                    }
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, window.s(620))
                                     spacing: window.s(14)
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Wi-Fi address (MAC)"
-                                        icon: window.iWifi
-                                        tint: window.blue
-                                        subtitle: "A random address makes it harder for Wi-Fi networks to track you. Takes effect when you finish."
-                                        Segmented {
-                                            tint: window.blue
-                                            options: [{ key: "preserve", label: "Real" }, { key: "stable", label: "Per network" }, { key: "random", label: "Every time" }]
-                                            current: window.net.mac || "preserve"
-                                            onPicked: key => window.netAction(["mac", key], "", n => { n.mac = key; return n; })
-                                        }
+                                    Image {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.preferredWidth: window.s(190); Layout.preferredHeight: window.s(150)
+                                        source: "assets/sakura-logo.svg"
+                                        sourceSize.width: width * 2; sourceSize.height: height * 2
+                                        fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                                     }
-                                    Card {
-                                        Layout.fillWidth: true
-                                        title: "Services"
-                                        icon: window.iShield
-                                        tint: window.mauve
-                                        SettingRow { label: "Tor"; sub: "For the Tor Browser and private apps"; Toggle { checked: window.net.tor !== false; onToggled: on => window.netAction(["tor", on ? "on" : "off"], "", n => { n.tor = on; return n; }) } }
-                                        SettingRow { label: "Tailscale"; sub: "Private network between your devices"; Toggle { checked: window.net.tailscale !== false; onToggled: on => window.netAction(["tailscale", on ? "on" : "off"], "", n => { n.tailscale = on; return n; }) } }
+                                    Text { Layout.alignment: Qt.AlignHCenter; text: "Welcome to Sakura"; font.family: "JetBrains Mono"; font.pixelSize: window.s(30); font.weight: Font.Black; color: window.text }
+                                    Text {
+                                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; lineHeight: 1.3
+                                        text: "Let's set things up. It takes about a minute.\nOnly your name is needed. Skip anything else, and change any of it later in Settings."
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(13); color: window.subtext0
+                                    }
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.topMargin: window.s(6)
+                                        implicitWidth: privRow.implicitWidth + window.s(28); implicitHeight: window.s(36); radius: height / 2
+                                        color: window.alpha(window.green, 0.1); border.width: 1; border.color: window.alpha(window.green, 0.3)
+                                        RowLayout {
+                                            id: privRow
+                                            anchors.centerIn: parent; spacing: window.s(8)
+                                            Text { text: window.iShield; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(15); color: window.green }
+                                            Text { text: "No accounts, no tracking. Nothing leaves your computer."; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.green }
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // 6 · Done
-                        Item {
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                width: Math.min(parent.width, window.s(620))
-                                spacing: window.s(14)
-                                Text { Layout.alignment: Qt.AlignHCenter; text: "🌸"; font.pixelSize: window.s(48) }
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: "You're all set" + ((window.profile.name || "") !== "" ? ", " + window.profile.name.split(" ")[0] : "")
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.text
+                            // 1 · You
+                            RowLayout {
+                                spacing: window.s(30)
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(16)
+                                    StepTitle { title: "What should we call you?"; sub: "Shown on your Home page and lock screen. Your login name stays " + (window.profile.user || "the same") + "." }
+                                    Field {
+                                        id: setupNameField
+                                        onTextChanged: window.setupNameDraft = text
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: window.s(48)
+                                        icon: window.iUser
+                                        placeholder: "Your name"
+                                        onAccepted: window.setupNext()
+                                        Component.onCompleted: text = window.profile.name || ""
+                                        Connections { target: window; function onProfileChanged() { if (setupNameField.text === "") setupNameField.text = window.profile.name || ""; } }
+                                    }
+                                    Text { text: "The only thing that's required."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
                                 }
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    implicitHeight: sumCol.implicitHeight + window.s(28)
-                                    radius: window.s(16)
-                                    color: window.alpha(window.surface0, 0.45); border.width: 1; border.color: window.alpha(window.text, 0.06)
-                                    ColumnLayout {
-                                        id: sumCol
-                                        anchors.fill: parent; anchors.margins: window.s(14)
-                                        spacing: window.s(6)
+                                ColumnLayout {
+                                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                    spacing: window.s(12)
+                                    StepTitle { title: "A picture (optional)"; sub: window.avatarChoices.length ? "Pick one of your recent images, or add one later in Profile." : "No images found in Pictures, Downloads or Desktop. Add one later in Profile." }
+                                    RowLayout {
+                                        spacing: window.s(14)
+                                        Rectangle {
+                                            Layout.preferredWidth: window.s(72); Layout.preferredHeight: window.s(72); radius: width / 2
+                                            color: window.alpha(window.pink, 0.16); clip: true
+                                            border.width: 2; border.color: window.alpha(window.pink, 0.4)
+                                            Image { anchors.fill: parent; anchors.margins: 2; visible: window.avatarUrl !== ""; source: window.avatarUrl; fillMode: Image.PreserveAspectCrop; sourceSize.width: 160; sourceSize.height: 160 }
+                                            Text { anchors.centerIn: parent; visible: window.avatarUrl === ""; text: (setupNameField.text.trim() || "?").charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.pink }
+                                        }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Click an image to use it."; visible: window.avatarChoices.length > 0; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: window.s(8)
                                         Repeater {
-                                            model: [
-                                                ["Time zone", (window.setupTz || "unchanged").replace(/_/g, " ")],
-                                                ["Keyboard", window.layoutCodes.map(c => window.layoutName(c)).join(", ")],
-                                                ["Apps", window.setupAdds.length || window.setupRemoves.length
-                                                    ? (window.setupAdds.length ? "+" + window.setupAdds.length + " to install" : "") + (window.setupAdds.length && window.setupRemoves.length ? ", " : "") + (window.setupRemoves.length ? "−" + window.setupRemoves.length + " to remove" : "")
-                                                    : "no changes"],
-                                                ["Private DNS", ((window.dnsModes.find(d => d.key === (window.net.dns || "auto")) || {}).label || "Automatic")],
-                                                ["Wi-Fi address", ({ preserve: "Real", stable: "Per network", random: "Every time" })[window.net.mac || "preserve"]]
-                                            ]
-                                            delegate: RowLayout {
+                                            model: window.avatarChoices.slice(0, 10)
+                                            delegate: Rectangle {
                                                 required property var modelData
-                                                Layout.fillWidth: true
-                                                Text { Layout.preferredWidth: window.s(150); text: modelData[0]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
-                                                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                width: window.s(56); height: width; radius: window.s(12); clip: true
+                                                color: window.alpha(window.surface0, 0.6)
+                                                border.width: avMa.containsMouse ? 2 : 1; border.color: avMa.containsMouse ? window.pink : window.alpha(window.text, 0.08)
+                                                Image { anchors.fill: parent; anchors.margins: 1; source: "file://" + modelData; fillMode: Image.PreserveAspectCrop; sourceSize.width: 120; sourceSize.height: 120; asynchronous: true }
+                                                MouseArea { id: avMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setAvatar(modelData) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2 · Region
+                            ColumnLayout {
+                                spacing: window.s(18)
+                                StepTitle { title: "Where are you?"; sub: "Your time zone and keyboard. Nothing is detected or sent anywhere. Skip to keep what you have." }
+                                RowLayout {
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    spacing: window.s(24)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(10)
+                                        Text { text: window.iClock + "  Time zone"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                        Text { text: "Now: " + (window.setupTz || "…").replace(/_/g, " "); font.family: "JetBrains Mono"; font.pixelSize: window.s(12); color: window.pink; font.weight: Font.Bold }
+                                        Field {
+                                            id: setupTzField; key: "setupTzField"
+                                            Layout.fillWidth: true
+                                            icon: window.iSearch
+                                            placeholder: "Search a city, like Chicago or Berlin"
+                                            onTextChanged: window.setupTzQuery = text
+                                        }
+                                        Repeater {
+                                            model: window.setupTzMatches
+                                            delegate: PickRow {
+                                                required property var modelData
+                                                label: modelData.split("/").pop().replace(/_/g, " ")
+                                                sub: modelData.replace(/_/g, " ")
+                                                sel: modelData === window.setupTz
+                                                onPicked: window.setupSetTz(modelData)
+                                            }
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(10)
+                                        Text { text: window.iKeyboard + "  Keyboard"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: window.layoutCodes
+                                                delegate: Rectangle {
+                                                    required property var modelData
+                                                    width: kbRow.implicitWidth + window.s(20); height: window.s(32); radius: height / 2
+                                                    color: window.alpha(window.pink, 0.14); border.width: 1; border.color: window.alpha(window.pink, 0.4)
+                                                    RowLayout {
+                                                        id: kbRow
+                                                        anchors.centerIn: parent; spacing: window.s(8)
+                                                        Text { text: window.layoutName(modelData); font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                        Text {
+                                                            visible: window.layoutCodes.length > 1
+                                                            text: "✕"; font.pixelSize: window.s(11); color: kbx.containsMouse ? window.red : window.overlay1
+                                                            MouseArea { id: kbx; anchors.fill: parent; anchors.margins: -window.s(6); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.removeLayout(modelData) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Field {
+                                            id: setupKbField
+                                            Layout.fillWidth: true
+                                            icon: window.iSearch
+                                            placeholder: "Add a layout, like German or Dvorak"
+                                            onTextChanged: window.setupKbQuery = text
+                                        }
+                                        Repeater {
+                                            model: window.setupKbMatches
+                                            delegate: PickRow {
+                                                required property var modelData
+                                                label: modelData.name
+                                                sub: modelData.code
+                                                onPicked: { window.addLayout(modelData.code); setupKbField.text = ""; }
+                                            }
+                                        }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "With more than one, switch with Alt + Shift."; visible: window.layoutCodes.length > 1; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1 }
+                                    }
+                                }
+                            }
+
+                            // 3 · Look
+                            ColumnLayout {
+                                spacing: window.s(18)
+                                StepTitle { title: "Make it yours"; sub: "Colors, the bar and the dock. You'll see changes right away." }
+                                Card {
+                                    Layout.fillWidth: true
+                                    title: "Colors"
+                                    icon: window.iPalette
+                                    RowLayout {
+                                        spacing: window.s(8)
+                                        PickRow { Layout.fillWidth: false; Layout.preferredWidth: window.s(230); label: "From my wallpaper"; sub: "Changes with your wallpaper"; sel: window.theme.mode !== "accent"; onPicked: window.setTheme("mode", "wallpaper") }
+                                        Repeater {
+                                            model: window.accentSwatches
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                readonly property bool sel: window.theme.mode === "accent" && String(window.theme.accent).toLowerCase() === modelData
+                                                Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34); radius: width / 2
+                                                color: modelData
+                                                border.width: sel ? 3 : 0; border.color: window.text
+                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: window.setTheme("accent", modelData) }
+                                            }
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: window.s(14)
+                                    Card {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        title: "Bar"
+                                        icon: window.iBar
+                                        tint: window.blue
+                                        Segmented {
+                                            tint: window.blue
+                                            options: [{ key: "top", label: "Top" }, { key: "bottom", label: "Bottom" }]
+                                            current: window.bar.position || "top"
+                                            onPicked: key => window.setUi("bar.position", key)
+                                        }
+                                    }
+                                    Card {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        title: "Dock"
+                                        icon: window.iApps
+                                        tint: window.mauve
+                                        Segmented {
+                                            tint: window.mauve
+                                            options: [{ key: "off", label: "Off" }, { key: "hover", label: "On hover" }, { key: "always", label: "Always" }]
+                                            current: window.dockCfg.enabled === false ? "off" : (window.dockCfg.mode || "hover")
+                                            onPicked: key => {
+                                                if (key === "off") window.setUi("dock.enabled", false);
+                                                else { window.setUi("dock.enabled", true); window.setUi("dock.mode", key); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 4 · Apps
+                            ColumnLayout {
+                                spacing: window.s(16)
+                                StepTitle {
+                                    title: "Pick some apps"
+                                    sub: "Tick what you want, untick what you don't. They install when you finish. Thousands more are in the App Library."
+                                }
+                                Flickable {
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    contentWidth: width; contentHeight: appFlow.implicitHeight
+                                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                    Flow {
+                                        id: appFlow
+                                        width: parent.width - window.s(8)
+                                        spacing: window.s(10)
+                                        Repeater {
+                                            model: window.setupAppList
+                                            delegate: Rectangle {
+                                                id: at
+                                                required property var modelData
+                                                readonly property bool picked: window.setupPicks.indexOf(modelData.attr) !== -1
+                                                width: (appFlow.width - window.s(10) * 3) / 4
+                                                height: window.s(58)
+                                                radius: window.s(14)
+                                                color: at.picked ? window.alpha(window.pink, 0.14) : (atMa.containsMouse ? window.alpha(window.surface1, 0.5) : window.alpha(window.surface0, 0.4))
+                                                border.width: 1; border.color: at.picked ? window.alpha(window.pink, 0.5) : window.alpha(window.text, 0.05)
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.margins: window.s(10)
+                                                    spacing: window.s(10)
+                                                    Item {
+                                                        Layout.preferredWidth: window.s(34); Layout.preferredHeight: window.s(34)
+                                                        Image { id: atImg; anchors.fill: parent; source: at.modelData.icon ? "assets/apps/" + at.modelData.icon + ".svg" : ""; sourceSize.width: 68; sourceSize.height: 68; visible: status === Image.Ready }
+                                                        Rectangle { anchors.fill: parent; visible: atImg.status !== Image.Ready; radius: window.s(9); color: window.alpha(window.pink, 0.2)
+                                                            Text { anchors.centerIn: parent; text: at.modelData.name.charAt(0).toUpperCase(); font.family: "JetBrains Mono"; font.pixelSize: window.s(15); font.weight: Font.Black; color: window.pink } }
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 0
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.name; font.family: "JetBrains Mono"; font.pixelSize: window.s(12); font.weight: Font.Black; color: window.text }
+                                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: at.modelData.desc; font.family: "JetBrains Mono"; font.pixelSize: window.s(9); color: window.subtext0 }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: window.s(20); Layout.preferredHeight: window.s(20); radius: window.s(6)
+                                                        color: at.picked ? window.pink : "transparent"; border.width: at.picked ? 0 : 2; border.color: window.overlay0
+                                                        Text { anchors.centerIn: parent; visible: at.picked; text: window.iCheck; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(13); color: window.crust }
+                                                    }
+                                                }
+                                                MouseArea { id: atMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: window.setupToggleApp(at.modelData.attr) }
                                             }
                                         }
                                     }
                                 }
                                 Text {
-                                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                                    text: window.setupNeedsApply
-                                          ? "Some of this needs a quick install. You can do it now (a few minutes, keep using your computer) or later from Settings → System."
-                                          : "Everything's already applied."
-                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                    text: window.setupPicks.length + " picked"
+                                          + (window.setupAdds.length ? "  ·  " + window.setupAdds.length + " to install" : "")
+                                          + (window.setupRemoves.length ? "  ·  " + window.setupRemoves.length + " to remove" : "")
+                                    font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.subtext0
                                 }
+                            }
+
+                            // 5 · Privacy
+                            ColumnLayout {
+                                spacing: window.s(16)
+                                StepTitle { title: "Privacy"; sub: "All optional. Defaults are fine if you're not sure. VPNs can be added later in Keys & VPN." }
                                 RowLayout {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    spacing: window.s(10)
-                                    Btn { visible: window.setupNeedsApply; label: "Later"; onClicked: window.finishSetup(false) }
-                                    Btn { primary: true; label: window.setupNeedsApply ? "Install & finish" : "Start using Sakura"; icon: window.iCheck; onClicked: window.finishSetup(window.setupNeedsApply) }
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    spacing: window.s(20)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(8)
+                                        Text { text: window.iShield + "  Private DNS"; font.family: "Iosevka Nerd Font"; font.pixelSize: window.s(14); font.weight: Font.Black; color: window.text }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Who looks up website names for you. Encrypted options hide your browsing from your Wi-Fi and internet provider."; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                        Repeater {
+                                            model: window.dnsModes.filter(d => d.key !== "nextdns")
+                                            delegate: PickRow {
+                                                required property var modelData
+                                                label: modelData.label; sub: modelData.sub
+                                                sel: (window.net.dns || "auto") === modelData.key
+                                                onPicked: window.setDns(modelData.key)
+                                            }
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                        spacing: window.s(14)
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Wi-Fi address (MAC)"
+                                            icon: window.iWifi
+                                            tint: window.blue
+                                            subtitle: "A random address makes it harder for Wi-Fi networks to track you. Takes effect when you finish."
+                                            Segmented {
+                                                tint: window.blue
+                                                options: [{ key: "preserve", label: "Real" }, { key: "stable", label: "Per network" }, { key: "random", label: "Every time" }]
+                                                current: window.net.mac || "preserve"
+                                                onPicked: key => window.netAction(["mac", key], "", n => { n.mac = key; return n; })
+                                            }
+                                        }
+                                        Card {
+                                            Layout.fillWidth: true
+                                            title: "Services"
+                                            icon: window.iShield
+                                            tint: window.mauve
+                                            SettingRow { label: "Tor"; sub: "For the Tor Browser and private apps"; Toggle { checked: window.net.tor !== false; onToggled: on => window.netAction(["tor", on ? "on" : "off"], "", n => { n.tor = on; return n; }) } }
+                                            SettingRow { label: "Tailscale"; sub: "Private network between your devices"; Toggle { checked: window.net.tailscale !== false; onToggled: on => window.netAction(["tailscale", on ? "on" : "off"], "", n => { n.tailscale = on; return n; }) } }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 6 · Done
+                            Item {
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, window.s(620))
+                                    spacing: window.s(14)
+                                    Text { Layout.alignment: Qt.AlignHCenter; text: "🌸"; font.pixelSize: window.s(48) }
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "You're all set" + ((window.profile.name || "") !== "" ? ", " + window.profile.name.split(" ")[0] : "")
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(28); font.weight: Font.Black; color: window.text
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: sumCol.implicitHeight + window.s(28)
+                                        radius: window.s(16)
+                                        color: window.alpha(window.surface0, 0.45); border.width: 1; border.color: window.alpha(window.text, 0.06)
+                                        ColumnLayout {
+                                            id: sumCol
+                                            anchors.fill: parent; anchors.margins: window.s(14)
+                                            spacing: window.s(6)
+                                            Repeater {
+                                                model: [
+                                                    ["Time zone", (window.setupTz || "unchanged").replace(/_/g, " ")],
+                                                    ["Keyboard", window.layoutCodes.map(c => window.layoutName(c)).join(", ")],
+                                                    ["Apps", window.setupAdds.length || window.setupRemoves.length
+                                                        ? (window.setupAdds.length ? "+" + window.setupAdds.length + " to install" : "") + (window.setupAdds.length && window.setupRemoves.length ? ", " : "") + (window.setupRemoves.length ? "−" + window.setupRemoves.length + " to remove" : "")
+                                                        : "no changes"],
+                                                    ["Private DNS", ((window.dnsModes.find(d => d.key === (window.net.dns || "auto")) || {}).label || "Automatic")],
+                                                    ["Wi-Fi address", ({ preserve: "Real", stable: "Per network", random: "Every time" })[window.net.mac || "preserve"]]
+                                                ]
+                                                delegate: RowLayout {
+                                                    required property var modelData
+                                                    Layout.fillWidth: true
+                                                    Text { Layout.preferredWidth: window.s(150); text: modelData[0]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0 }
+                                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData[1]; font.family: "JetBrains Mono"; font.pixelSize: window.s(11); font.weight: Font.Bold; color: window.text }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                                        text: window.setupNeedsApply
+                                              ? "Some of this needs a quick install. You can do it now (a few minutes, keep using your computer) or later from Settings → System."
+                                              : "Everything's already applied."
+                                        font.family: "JetBrains Mono"; font.pixelSize: window.s(11); color: window.subtext0
+                                    }
+                                    RowLayout {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        spacing: window.s(10)
+                                        Btn { visible: window.setupNeedsApply; label: "Later"; onClicked: window.finishSetup(false) }
+                                        Btn { primary: true; label: window.setupNeedsApply ? "Install & finish" : "Start using Sakura"; icon: window.iCheck; onClicked: window.finishSetup(window.setupNeedsApply) }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // footer
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: window.setupStep < window.setupStepNames.length - 1
-                        spacing: window.s(10)
-                        Btn { visible: window.setupStep > 0; label: "Back"; onClicked: window.setupBack() }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            visible: window.setupStep > 1
-                            text: "You can change all of this later in Settings"
-                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
-                        }
-                        Btn { visible: window.setupStep > 1; label: "Skip"; onClicked: { if (window.setupStep === 4) window.setupPicks = window.apps.slice(); window.setupNext(); } }
-                        Btn {
-                            primary: true
-                            label: window.setupStep === 0 ? "Get started" : "Next"
-                            enabled: window.setupStep !== 1 || setupNameField.text.trim() !== ""
-                            onClicked: window.setupNext()
+                        // footer
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: window.setupStep < window.setupStepNames.length - 1
+                            spacing: window.s(10)
+                            Btn { visible: window.setupStep > 0; label: "Back"; onClicked: window.setupBack() }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                visible: window.setupStep > 1
+                                text: "You can change all of this later in Settings"
+                                font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                            }
+                            Btn { visible: window.setupStep > 1; label: "Skip"; onClicked: { if (window.setupStep === 4) window.setupPicks = window.apps.slice(); window.setupNext(); } }
+                            Btn {
+                                primary: true
+                                label: window.setupStep === 0 ? "Get started" : "Next"
+                                enabled: window.setupStep !== 1 || setupNameField.text.trim() !== ""
+                                onClicked: window.setupNext()
+                            }
                         }
                     }
+                }
                 }
             }
 
