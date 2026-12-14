@@ -142,7 +142,9 @@ handle_wallpaper_prep() {
 
 handle_network_prep() {
     echo "" > "$BT_SCAN_LOG"
-    { echo "scan on"; sleep infinity; } | stdbuf -oL bluetoothctl > "$BT_SCAN_LOG" 2>&1 &
+    # scans for a minute, then stops itself (it used to run until the popup's
+    # close button killed it, so other ways of closing left it running)
+    { echo "scan on"; sleep 60; echo "scan off"; sleep 1; } | timeout 70 stdbuf -oL bluetoothctl > "$BT_SCAN_LOG" 2>&1 &
     echo $! > "$BT_PID_FILE"
     (nmcli device wifi rescan) >/dev/null 2>&1 &
 }
@@ -156,30 +158,29 @@ FLOATING_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Floating.qml"
 DOCK_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Dock.qml"
 WIDGETS_QML_PATH="$HOME/.config/hypr/scripts/quickshell/Widgets.qml"
 
-if ! pgrep -f "quickshell.*Main\.qml" >/dev/null; then
-    quickshell -p "$MAIN_QML_PATH" >/dev/null 2>&1 &
-    disown
-fi
+# Old watcher scripts left behind by a shell restart (their parent died, so
+# they'd wait forever). Watchers time out on their own now; this clears any
+# that are left when the top bar has to be started again.
+reap_orphans() {
+    pkill -f "scripts/quickshell/watchers/" 2>/dev/null
+    pkill -u "$USER" -f "dbus-monitor.*org\.(bluez|mpris)" 2>/dev/null
+}
 
-if ! pgrep -f "quickshell.*Floating\.qml" >/dev/null; then
-    quickshell -p "$FLOATING_QML_PATH" >/dev/null 2>&1 &
-    disown
-fi
-
-if ! pgrep -f "quickshell.*TopBar\.qml" >/dev/null; then
-    quickshell -p "$BAR_QML_PATH" >/dev/null 2>&1 &
-    disown
-fi
-
-if ! pgrep -f "quickshell.*Dock\.qml" >/dev/null; then
-    quickshell -p "$DOCK_QML_PATH" >/dev/null 2>&1 &
-    disown
-fi
-
-if ! pgrep -f "quickshell.*Widgets\.qml" >/dev/null; then
-    quickshell -p "$WIDGETS_QML_PATH" >/dev/null 2>&1 &
-    disown
-fi
+# One process listing instead of five full scans, and it runs in the
+# background: the open/close request below goes out first. (This used to take
+# about a second on a busy laptop before the popup even got the request.)
+watchdog() {
+    local running part
+    running=$(pgrep -af quickshell 2>/dev/null)
+    [[ "$running" == *"/TopBar.qml"* ]] || reap_orphans
+    for part in Main Floating TopBar Dock Widgets; do
+        [[ "$running" == *"/$part.qml"* ]] && continue
+        quickshell -p "$HOME/.config/hypr/scripts/quickshell/$part.qml" >/dev/null 2>&1 &
+        disown
+    done
+}
+watchdog </dev/null >/dev/null 2>&1 &
+disown
 
 # -----------------------------------------------------------------------------
 # IPC ROUTING

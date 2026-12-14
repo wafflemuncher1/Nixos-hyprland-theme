@@ -3,6 +3,9 @@
 # plays the Sakura intro, then starts the bar, dock and the rest of the shell.
 # Turn the intro off in Sakura → Appearance → Motion (settings.json "intro").
 Q="$HOME/.config/hypr/scripts/quickshell"
+# leftovers from a previous session (watchers whose shell is gone)
+pkill -f "scripts/quickshell/watchers/" 2>/dev/null
+pkill -u "$USER" -f "dbus-monitor.*org\.(bluez|mpris)" 2>/dev/null
 
 intro=$(jq -r 'if .intro == false then "off" else "on" end' "$HOME/.config/hypr/settings.json" 2>/dev/null || echo on)
 if [ "$intro" = on ] && [ -f "$Q/Intro.qml" ]; then

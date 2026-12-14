@@ -8,4 +8,4 @@ trap 'rm -f "$PIPE"; kill $MONITOR_PID 2>/dev/null; exit 0' EXIT INT TERM
 LC_ALL=C pactl subscribe 2>/dev/null > "$PIPE" &
 MONITOR_PID=$!
 
-grep -m 1 -E "sink|server" < "$PIPE" > /dev/null
+timeout 120 grep -m 1 -E "sink|server" < "$PIPE" > /dev/null
