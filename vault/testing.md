@@ -15,6 +15,8 @@ Check before every push. A broken push means Zane's laptop rebuild fails.
 - **Nix:** evaluate the whole system without building:
   `nix eval --raw .#nixosConfigurations.waffle.config.system.build.toplevel.drvPath`
   (add `--extra-experimental-features 'nix-command flakes'` if needed). It must print a `.drv` path.
+- **Quickshell imports:** no line above the last `import` may contain `{`, not even a comment. Quickshell's file scanner stops reading imports there, and the file then fails on the real laptop even though `qmllint` and offscreen renders pass. Check:
+  `for f in $(find config -name '*.qml'); do awk '/^import/{exit} /\{/{print FILENAME": "FNR": "$0; exit}' "$f"; done` (must print nothing)
 
 ## CLI changes
 

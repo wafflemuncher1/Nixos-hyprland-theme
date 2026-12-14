@@ -13,6 +13,7 @@ Bugs we already hit. Check here before debugging something that looks familiar.
 - Hyprland config errors: `hyprctl configerrors`
 - Rebuild log: `sakura log` (or `$XDG_RUNTIME_DIR/sakura/rebuild.log`)
 - Restart the shell: `pkill quickshell; ~/.config/hypr/scripts/qs_manager.sh close` (the watchdog brings it back)
+- See why one part won't load: `pkill -f Widgets.qml; qs -p ~/.config/hypr/scripts/quickshell/Widgets.qml` (same for `Dock.qml`, `TopBar.qml`...). The `ERROR` lines say what's wrong.
 
 ## Fixed bugs
 
@@ -31,6 +32,7 @@ Bugs we already hit. Check here before debugging something that looks familiar.
 | Neovim treesitter error on start | `nvim-treesitter.configs` gone in new versions | `pcall` + fall back to `vim.treesitter.start` |
 | `sakura style apply sakura` said "not a style file" | A file named `sakura` in the current folder was read as a path | Look up style ids before paths |
 | Git merge blocked by local `sakura.json` changes | Zane's settings uncommitted | Install command commits first |
+| Widgets, desktop right-click and dock menus all gone; log says `NotesWidget is not a type` | A comment with `{` above the imports in `Widgets.qml`. Quickshell stops reading imports at the first line containing `{`, so `import "widgets"` was skipped | Never put `{` above the imports in a QML file, comments included (check in [Testing](testing.md)) |
 | Dock popped up then vanished; right-click menu closed before you could use it | Hover area followed the slide animation; menu closed on a timer | Fixed hover area + grace period; menus moved to `Widgets.qml` and close on an outside click |
 
 Related: [Testing](testing.md), [Architecture](architecture.md)
