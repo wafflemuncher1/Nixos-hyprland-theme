@@ -1,0 +1,31 @@
+---
+title: Testing
+date: 2026-12-13
+tags: [sakura, testing]
+---
+
+# Testing
+
+Check before every push. A broken push means Zane's laptop rebuild fails.
+
+## Every change
+
+- **Shell:** `shellcheck -S warning modules/sakura-cli.sh modules/sakura-net.sh`
+- **QML:** `qmllint` (or `pyside6-qmllint`) on the changed files. Ignore the unqualified-access and Quickshell import noise, fix real errors.
+- **Nix:** evaluate the whole system without building:
+  `nix eval --raw .#nixosConfigurations.waffle.config.system.build.toplevel.drvPath`
+  (add `--extra-experimental-features 'nix-command flakes'` if needed). It must print a `.drv` path.
+
+## CLI changes
+
+Copy the CLI to a temp folder with a fake `HOME` and stub commands on `PATH` (`hyprctl`, `notify-send`, `curl`, etc.). Replace `@SAKURA_NET@` and `@XKB_RULES@`, then run the commands and check the JSON and conf files they write. Don't run CLI tests in a folder that holds a file named after a style id (`style_file` checks style ids first now, but be careful).
+
+## QML changes
+
+Render the window offscreen with a stub `Quickshell` module (fake `Process` that returns canned JSON for each `sakura ...` command) and look at the screenshot. Check every tab or mode you touched.
+
+## Can't be tested off the laptop
+
+Plymouth, the intro, fcitx5 typing, cursor build speed and anything that needs a real Hyprland session. Tell Zane exactly what to try after installing.
+
+Related: [Workflow](workflow.md), [Troubleshooting](troubleshooting.md)
