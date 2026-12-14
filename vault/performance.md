@@ -19,6 +19,7 @@ The laptop is a 4-thread Ryzen 3 3250U with an integrated GPU and 6 GB RAM, so e
 - `qs_manager.sh` took ~1 s before Main even got an open request (five `pgrep -f` scans first). Now the request goes out first and the watchdog runs in the background with one `pgrep`: ~14 ms on the server.
 - Leaks: 37 `dbus-monitor` (Bluetooth watcher and the top bar's music watcher, left waiting forever after each shell restart) and 4 `bluetoothctl` (Network popup scan piped from `sleep infinity`). Watchers now time out, the scan stops after a minute, and leftovers are cleared at login and whenever the top bar has to be restarted.
 - Opening Settings once Main had the request: ~230 ms. Quickshell itself: 5 processes, ~780 MB.
+- After zram and the launcher fix: open request 977 ms -> 37 ms, Settings ready 269 ms after the click, `sakura` commands about 2x faster. Still 4 `bluetoothctl`: the Network popup's `bluetooth_panel_logic.sh` called `bluetoothctl` with no time limit (it can hang forever when bluetoothd is slow); every call now has a `timeout`. `sakura debug speed` now shows real orphans (helpers whose Quickshell parent is gone, with age and parent) and what the load number is made of (running vs waiting on disk).
 
 ## Rules
 

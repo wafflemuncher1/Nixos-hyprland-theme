@@ -7,6 +7,9 @@ STRICT_SPAM_FILTER=true
 CACHE_DIR="${XDG_RUNTIME_DIR:-$HOME/.cache}/quickshell_network_cache"
 mkdir -p "$CACHE_DIR"
 PID_FILE="$CACHE_DIR/bt_scan_pid"
+# Every bluetoothctl call has a time limit: when the Bluetooth service is slow
+# or there's no adapter, bluetoothctl can wait forever, and each popup refresh
+# used to leave another stuck copy behind.
 
 get_icon() {
     local type="${1,,}"
@@ -69,9 +72,9 @@ get_status() {
     devices_json="[]"
 
     if [ "$power" == "on" ]; then
-        paired_macs=$(bluetoothctl devices Paired)
-        mapfile -t devices < <(bluetoothctl devices)
-        mapfile -t connected_info_lines < <(bluetoothctl devices Connected)
+        paired_macs=$(timeout 3 bluetoothctl devices Paired)
+        mapfile -t devices < <(timeout 3 bluetoothctl devices)
+        mapfile -t connected_info_lines < <(timeout 3 bluetoothctl devices Connected)
         
         # THE FIX: Cache pactl output ONCE per script execution with a strict timeout
         cached_cards=$(timeout 0.5 pactl list cards 2>/dev/null)
@@ -93,7 +96,7 @@ get_status() {
             if [ -f "$CACHE_FILE" ]; then
                 source "$CACHE_FILE"
             else
-                info=$(bluetoothctl info "$mac")
+                info=$(timeout 3 bluetoothctl info "$mac")
                 icon_type=$(echo "$info" | awk -F': ' '/Icon:/ {print $2}')
                 icon=$(get_icon "$icon_type" "$name")
                 
@@ -109,7 +112,7 @@ get_status() {
                 CACHE_PROFILE="${profile//\"/\\\"}"
             fi
             
-            bat=$(bluetoothctl info "$mac" | awk -F'[(|)]' '/Battery Percentage:/ {print $2}')
+            bat=$(timeout 3 bluetoothctl info "$mac" | awk -F'[(|)]' '/Battery Percentage:/ {print $2}')
             [ -z "$bat" ] && bat="0"
 
             connected_list_objs+=("{\"id\":\"$mac\",\"name\":\"$CACHE_NAME\",\"mac\":\"$mac\",\"icon\":\"$CACHE_ICON\",\"battery\":\"$bat\",\"profile\":\"$CACHE_PROFILE\"}")
@@ -157,10 +160,10 @@ get_status() {
 }
 
 toggle_power() {
-    if bluetoothctl show | grep -q "Powered: yes"; then
-        bluetoothctl power off
+    if timeout 3 bluetoothctl show | grep -q "Powered: yes"; then
+        timeout 20 bluetoothctl power off
     else
-        bluetoothctl power on
+        timeout 20 bluetoothctl power on
     fi
     sleep 0.5
 }
@@ -168,15 +171,15 @@ toggle_power() {
 connect_dev() {
     local mac="$1"
     if [ -f "$PID_FILE" ]; then kill -STOP $(cat "$PID_FILE") 2>/dev/null; fi
-    bluetoothctl trust "$mac" > /dev/null 2>&1
-    bluetoothctl connect "$mac"
+    timeout 10 bluetoothctl trust "$mac" > /dev/null 2>&1
+    timeout 20 bluetoothctl connect "$mac"
     if [ -f "$PID_FILE" ]; then kill -CONT $(cat "$PID_FILE") 2>/dev/null; fi
 }
 
 disconnect_dev() {
     local mac="$1"
     rm -f "$CACHE_DIR/bt_stat_${mac//:/_}" 2>/dev/null
-    bluetoothctl disconnect "$mac"
+    timeout 10 bluetoothctl disconnect "$mac"
 }
 
 cmd="$1"
