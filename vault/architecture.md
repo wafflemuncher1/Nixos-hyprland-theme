@@ -51,6 +51,8 @@ Hyprland sources the small files the CLI writes: `~/.config/hypr/sakura-look.con
 
 `qs_manager.sh` is the watchdog that restarts Dock and Widgets if they die, and opens or closes popups (`qs_manager.sh toggle <name>`).
 
+**Warm-up:** Quickshell loads QML through its own `qsintercept:` URLs, so Qt's compile cache never applies and the first open of a popup compiles its whole file (Settings: ~3.4 s on the server, more on the laptop). `Main.qml` compiles the most-used popups in the background 15 s after login (`warmUp` timer, asynchronous, the main thread never blocks for more than a few ms), so the first open takes ~90 ms. Add new big popups to its `files` list.
+
 Colors come from matugen (`MatugenColors.qml`), generated from the wallpaper or from a chosen accent color.
 
 ## Rebuild results
