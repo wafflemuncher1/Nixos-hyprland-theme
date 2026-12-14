@@ -317,7 +317,7 @@ Variants {
                     place: dock.side === "bottom" ? "above" : (dock.side === "left" ? "right" : "left"),
                     x: dock.side === "bottom" ? gx : (dock.side === "left" ? gx + off : gx - off),
                     y: dock.side === "bottom" ? gy - off : gy };
-                Quickshell.execDetached(["qs", "-p", Quickshell.env("HOME") + "/.config/hypr/scripts/quickshell/Widgets.qml", "ipc", "call", "menu", "show", JSON.stringify(spec)]);
+                Quickshell.execDetached(["qs", "-p", Quickshell.env("HOME") + "/.config/hypr/scripts/quickshell/Widgets.qml", "ipc", "call", "menu", "show", encodeURIComponent(JSON.stringify(spec))]);
                 grace.restart();
             }
             Timer { id: pollSoon; interval: 250; onTriggered: dock.poll() }

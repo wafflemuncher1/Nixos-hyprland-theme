@@ -33,7 +33,7 @@ Data comes from the CLI:
 - **Windows:** Super + right-click (a click, not a drag) runs `sakura window menu`, which finds the window under the mouse and sends the menu over IPC.
 - **Dock:** right-clicking an icon sends its menu over IPC.
 
-Open one yourself with `qs -p ~/.config/hypr/scripts/quickshell/Widgets.qml ipc call menu show '<json>'`. Spec: `{x, y` (screen coords)`, place: cursor|above|left|right, title, items: [{t, icon, run: [argv] or runs: [[argv]...], danger, on, dim}, {sep: true}, {row, chips: [{t, on, run}]}]}`. Icon names are in `menuIcons`. Up/Down/Enter/Esc work.
+Open one yourself with `qs -p ~/.config/hypr/scripts/quickshell/Widgets.qml ipc call menu show '<url-encoded json>'` (encode with `jq -rn --arg s "$json" '$s|@uri'` or `encodeURIComponent`). **Never send raw JSON:** the `qs` command line splits an argument shaped like `{a,b}` into pieces. Spec: `{x, y` (screen coords)`, place: cursor|above|left|right, title, items: [{t, icon, run: [argv] or runs: [[argv]...], danger, on, dim}, {sep: true}, {row, chips: [{t, on, run}]}]}`. Icon names are in `menuIcons`. Up/Down/Enter/Esc work.
 
 ## Edit mode
 

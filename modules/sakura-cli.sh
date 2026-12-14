@@ -2378,9 +2378,12 @@ window_under_cursor() {
         | sort_by(.focusHistoryID) | first // empty'
 }
 
+# The menu is sent URL-encoded: Quickshell's command-line parser splits an
+# argument shaped like {a,b} or [a,b] into a list, which mangles raw JSON.
 menu_show() {
-    local bin; bin=$(command -v qs || command -v quickshell) || die "Quickshell isn't installed"
-    "$bin" -p "$MENU_QML" ipc call menu show "$1" >/dev/null 2>&1 || die "the menu isn't running (try: pkill quickshell)"
+    local bin out; bin=$(command -v qs || command -v quickshell) || die "Quickshell isn't installed"
+    out=$("$bin" -p "$MENU_QML" ipc call menu show "$(jq -rn --arg s "$1" '$s | @uri')" 2>&1) \
+        || die "couldn't open the menu: ${out:-the widgets program is not running (try: pkill quickshell)}"
 }
 
 windows_write_conf() {
