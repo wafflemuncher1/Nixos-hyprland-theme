@@ -595,6 +595,7 @@ def bindlabel:
     elif ($a | test("wofi|rofi")) then "App launcher"
     elif ($a | test("killactive")) then "Close window"
     elif ($a | test("sakura window minimize")) then "Minimize window"
+    elif ($a | test("sakura tasks open")) then "Task Manager"
     elif ($a | test("sakura window menu")) then "Window menu"
     elif ($a | test("sakura window click")) then "Double-click to maximize"
     else "Open " + ($a | split(" ")[0] | split("/")[-1]) end
@@ -1356,6 +1357,19 @@ cmd_weather() {
 }
 
 # ---- system stats (for the System stats widget) ------------------------------
+cpu_temp() {
+    local z h
+    for z in /sys/class/thermal/thermal_zone*; do
+        [ -r "$z/temp" ] || continue
+        case "$(cat "$z/type" 2>/dev/null)" in x86_pkg_temp|acpitz|k10temp|cpu*|Tctl) echo $(( $(cat "$z/temp") / 1000 )); return ;; esac
+    done
+    for h in /sys/class/hwmon/hwmon*; do
+        [ "$(cat "$h/name" 2>/dev/null)" = k10temp ] || [ "$(cat "$h/name" 2>/dev/null)" = coretemp ] || continue
+        [ -r "$h/temp1_input" ] && { echo $(( $(cat "$h/temp1_input") / 1000 )); return; }
+    done
+    echo 0
+}
+
 cmd_stats() {
     local a b u1 t1 u2 t2 cpu mem ram_pct ram_used temp bat disk
     read -r _ a b c d e f g h _ < /proc/stat; u1=$((a + b + c + f + g + h)); t1=$((u1 + d + e))
@@ -1364,15 +1378,7 @@ cmd_stats() {
     cpu=$(( t2 > t1 ? 100 * (u2 - u1) / (t2 - t1) : 0 ))
     mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%d %.1f", (t-a)*100/t, (t-a)/1048576}' /proc/meminfo)
     ram_pct=${mem% *}; ram_used=${mem#* }
-    temp=0
-    for z in /sys/class/thermal/thermal_zone*; do
-        [ -r "$z/temp" ] || continue
-        case "$(cat "$z/type" 2>/dev/null)" in x86_pkg_temp|acpitz|k10temp|cpu*|Tctl) temp=$(( $(cat "$z/temp") / 1000 )); break ;; esac
-    done
-    [ "$temp" = 0 ] && for h in /sys/class/hwmon/hwmon*; do
-        [ "$(cat "$h/name" 2>/dev/null)" = k10temp ] || [ "$(cat "$h/name" 2>/dev/null)" = coretemp ] || continue
-        [ -r "$h/temp1_input" ] && { temp=$(( $(cat "$h/temp1_input") / 1000 )); break; }
-    done
+    temp=$(cpu_temp)
     bat=-1; for p in /sys/class/power_supply/BAT*; do [ -r "$p/capacity" ] && { bat=$(cat "$p/capacity"); break; }; done
     disk=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
     printf '{"cpu":%d,"ram":%d,"ramGb":%s,"temp":%d,"battery":%d,"disk":%d}\n' "$cpu" "$ram_pct" "$ram_used" "$temp" "$bat" "${disk:-0}"
@@ -2476,6 +2482,176 @@ cmd_window() {
     esac
 }
 
+# Quick menu (right-click the gear in the top bar), like right-clicking Start
+# on Windows: shortcuts to everything plus power. Shown at the mouse.
+cmd_menu() {
+    case "${1:-start}" in
+        start|quick)
+            hypr_on || return 0
+            local cur qm="$HOME/.config/hypr/scripts/qs_manager.sh"
+            cur=$(hyprctl cursorpos -j)
+            menu_show "$(jq -nc --argjson c "$cur" --arg qm "$qm" --arg user "$(jq -r '.user // empty' "$JSON" 2>/dev/null || true)" '
+                def open($p): ["sakura", "open", $p];
+                { x: $c.x, y: $c.y, place: "cursor", title: ("Sakura" + (if $user != "" then " · " + $user else "" end)),
+                  items: [
+                    {t: "Search", icon: "search", run: [$qm, "toggle", "search"]},
+                    {t: "My apps", icon: "apps", run: open("apps")},
+                    {t: "App Library", icon: "store", run: open("library")},
+                    {t: "Task Manager", icon: "tasks", run: ["sakura", "tasks", "open"]},
+                    {sep: true},
+                    {t: "Terminal", icon: "term", run: ["hyprctl", "dispatch", "exec", "kitty"]},
+                    {t: "Files", icon: "files", run: ["hyprctl", "dispatch", "exec", "nautilus"]},
+                    {sep: true},
+                    {t: "Settings", icon: "settings", run: open("home")},
+                    {t: "Appearance", icon: "palette", run: open("appearance")},
+                    {t: "Network & privacy", icon: "wifi", run: open("network")},
+                    {t: "Display & power", icon: "display", run: open("display")},
+                    {t: "System & updates", icon: "system", run: open("system")},
+                    {sep: true},
+                    {row: "Power", chips: [
+                        {icon: "lock", tip: "Lock", run: ["bash", "-c", "~/.config/hypr/scripts/lock.sh"]},
+                        {icon: "sleep", tip: "Sleep", run: ["systemctl", "suspend"]},
+                        {icon: "logout", tip: "Log out", run: ["hyprctl", "dispatch", "exit"]},
+                        {icon: "restart", tip: "Restart", run: ["systemctl", "reboot"]},
+                        {icon: "power", tip: "Shut down", danger: true, run: ["systemctl", "poweroff"]}]}
+                  ] }')" ;;
+        *) die "usage: sakura menu start" ;;
+    esac
+}
+
+# ---- Task Manager ------------------------------------------------------------
+# `sakura tasks list` reads /proc once and compares with the last reading (kept
+# in $RUN_DIR/tasks.prev), so CPU use is "since the last refresh", like Windows.
+# Processes are grouped: apps (anything with a window, plus its child
+# processes), background (yours, no window) and system (other users).
+TASKS_PROTECTED='^(Hyprland|Xwayland|systemd|\(sd-pam\)|dbus-daemon|dbus-broker|dbus-broker-lau|pipewire|pipewire-pulse|wireplumber|login|greetd|sddm|polkit-agent-helper-1|sakura-net)$'
+
+tasks_sample() {   # prints "S ..." (totals) then "P<TAB>pid<TAB>ppid<TAB>cpu<TAB>memKB<TAB>state<TAB>name" lines
+    local prev="$RUN_DIR/tasks.prev" gpu=-1 f
+    mkdir -p "$RUN_DIR"
+    for f in /sys/class/drm/card*/device/gpu_busy_percent; do [ -r "$f" ] && { gpu=$(cat "$f" 2>/dev/null || echo -1); break; }; done
+    awk -v prevf="$prev" -v now="$(date +%s%N)" -v pagekb="$(( $(getconf PAGESIZE) / 1024 ))" -v gpu="$gpu" '
+    BEGIN {
+        OFS = "\t"
+        while ((getline l < prevf) > 0) {
+            split(l, f, " ")
+            if (f[1] == "T") { pnow = f[2]; ptot = f[3]; pidle = f[4]; prx = f[5]; ptx = f[6]; prd = f[7]; pwr = f[8] }
+            else if (f[1] == "P") pt[f[2]] = f[3]
+        }
+        close(prevf)
+        getline l < "/proc/stat"; split(l, c, " "); tot = 0; for (i = 2; i <= 9; i++) tot += c[i]; idle = c[5] + c[6]
+        ncpu = 0; while ((getline l < "/proc/stat") > 0) if (l ~ /^cpu[0-9]/) ncpu++
+        close("/proc/stat")
+        while ((getline l < "/proc/meminfo") > 0) { split(l, m, " "); mi[m[1]] = m[2] }
+        close("/proc/meminfo")
+        rx = 0; tx = 0
+        while ((getline l < "/proc/net/dev") > 0) {
+            if (index(l, ":") == 0) continue
+            split(l, a, ":"); gsub(/ /, "", a[1]); if (a[1] == "lo") continue
+            split(a[2], v, " "); rx += v[1]; tx += v[9]
+        }
+        close("/proc/net/dev")
+        rd = 0; wr = 0
+        while ((getline l < "/proc/diskstats") > 0) {
+            split(l, d, " ")
+            if (d[3] ~ /^(sd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+|vd[a-z]+)$/) { rd += d[6] * 512; wr += d[10] * 512 }
+        }
+        close("/proc/diskstats")
+        getline l < "/proc/uptime"; split(l, u, " "); close("/proc/uptime")
+        dt = (pnow != "" && now > pnow) ? (now - pnow) / 1e9 : 0
+        dtot = (ptot != "" && tot > ptot) ? tot - ptot : 0
+        print "T", now, tot, idle, rx, tx, rd, wr > prevf
+    }
+    {
+        l = $0; p = index(l, "("); q = 0
+        for (i = length(l); i > p; i--) if (substr(l, i, 1) == ")") { q = i; break }
+        if (!p || !q) next
+        pid = substr(l, 1, p - 2) + 0; name = substr(l, p + 1, q - p - 1)
+        split(substr(l, q + 2), f, " ")
+        if (pid == 2 || f[2] == 2) next          # kernel threads
+        ticks = f[12] + f[13]
+        print "P", pid, ticks > prevf
+        cpu = (dtot > 0 && (pid in pt)) ? (ticks - pt[pid]) * 100 / dtot : 0
+        if (cpu < 0) cpu = 0
+        printf "P\t%d\t%d\t%.1f\t%d\t%s\t%s\n", pid, f[2], cpu, f[22] * pagekb, f[1], name
+    }
+    END {
+        close(prevf)
+        cpuall = dtot > 0 ? 100 * (1 - (idle - pidle) / dtot) : -1
+        printf "S\t%.1f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", cpuall, mi["MemTotal:"], mi["MemAvailable:"], mi["SwapTotal:"], mi["SwapFree:"], \
+            (dt > 0 ? (rx - prx) / dt : 0), (dt > 0 ? (tx - ptx) / dt : 0), (dt > 0 ? (rd - prd) / dt : 0), (dt > 0 ? (wr - pwr) / dt : 0), ncpu, u[1], gpu
+    }' /proc/[0-9]*/stat 2>/dev/null
+}
+
+tasks_json() {
+    local raw ps clients
+    raw=$(tasks_sample)
+    # first reading (or a stale one): sample again so CPU numbers mean something
+    if ! grep -q $'^S\t[0-9]' <<<"$raw"; then sleep 0.6; raw=$(tasks_sample); fi
+    ps=$(ps -eo pid=,uid=,user=,args= 2>/dev/null | awk '{pid=$1; uid=$2; user=$3; $1=$2=$3=""; sub(/^ +/, ""); printf "%s\t%s\t%s\t%s\n", pid, uid, user, substr($0, 1, 300)}')
+    clients=$( { hypr_on && hyprctl clients -j 2>/dev/null; } || echo '[]')
+    jq -n --arg raw "$raw" --arg ps "$ps" --argjson clients "$clients" --argjson me "$(id -u)" --arg prot "$TASKS_PROTECTED" '
+        ($raw | split("\n") | map(select(length > 0) | split("\t"))) as $rows
+        | ($rows | map(select(.[0] == "S")) | first) as $s
+        | ($ps | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: {uid: (.[1] | tonumber), user: (.[2] // "?"), cmd: (.[3] // "")}}) | from_entries) as $info
+        | [ $rows[] | select(.[0] == "P")
+            | {pid: (.[1] | tonumber), ppid: (.[2] | tonumber), cpu: (.[3] | tonumber), mem: (.[4] | tonumber), state: .[5], name: .[6]}
+            | . + ($info[.pid | tostring] // {uid: -1, user: "?", cmd: ""}) ] as $procs
+        | ($procs | group_by(.ppid) | map({key: (.[0].ppid | tostring), value: map(.pid)}) | from_entries) as $kids
+        | ($procs | map({key: (.pid | tostring), value: .}) | from_entries) as $byPid
+        | def tree($p): [$p] + ([$kids[$p | tostring][]? | tree(.)] | add // []);
+          def sum($ps; f): [$ps[] | $byPid[tostring] | select(. != null) | f] | add // 0;
+          def r1: . * 10 | round / 10;
+        # apps: windows grouped by their process (skip Sakura itself)
+          ($clients | map(select(.pid > 0 and .mapped and (.class // "") != "")) | group_by(.pid)
+            | map({pid: .[0].pid, class: .[0].class, title: .[0].title, windows: length})
+            | map(select(($byPid[.pid | tostring].name // "") | test("^(quickshell|qs)$") | not))) as $wins
+        | ($wins | map(. as $w | tree($w.pid) | map(tostring)) | add // [] | map({key: ., value: true}) | from_entries) as $inApp
+        | ($wins | group_by(.class) | map(
+              (map(tree(.pid)) | add | unique) as $ps
+              | {name: .[0].class, title: .[0].title, icon: (.[0].class | ascii_downcase), windows: (map(.windows) | add),
+                 pids: $ps, count: ($ps | length), cpu: (sum($ps; .cpu) | r1), mem: sum($ps; .mem),
+                 protected: false})) as $apps
+        | def groupup($list): $list | group_by(.name) | map(
+              {name: .[0].name, title: (((.[0].cmd // "") | split(" ") | first // "") | split("/") | last // ""), pids: map(.pid), count: length,
+               cpu: (map(.cpu) | add | r1), mem: (map(.mem) | add), user: .[0].user,
+               protected: (.[0].name | test($prot))});
+          {
+            cpu: ($s[1] | tonumber), cores: ($s[10] | tonumber), uptime: ($s[11] | tonumber | floor), gpu: ($s[12] | tonumber),
+            mem: {total: ($s[2] | tonumber), used: (($s[2] | tonumber) - ($s[3] | tonumber)), swapTotal: ($s[4] | tonumber), swapUsed: (($s[4] | tonumber) - ($s[5] | tonumber))},
+            net: {down: ($s[6] | tonumber), up: ($s[7] | tonumber)}, disk: {read: ($s[8] | tonumber), write: ($s[9] | tonumber)},
+            processes: ($procs | length),
+            apps: ($apps | sort_by(-.cpu, -.mem)),
+            background: (groupup([$procs[] | select(.uid == $me and ($inApp[.pid | tostring] | not))]) | sort_by(-.cpu, -.mem)),
+            system: (groupup([$procs[] | select(.uid != $me)]) | sort_by(-.cpu, -.mem))
+          }'
+}
+
+cmd_tasks() {
+    case "${1:-list}" in
+        list) tasks_json ;;
+        perf) tasks_json | jq -c 'del(.apps, .background, .system)' | jq -c --argjson t "$(cpu_temp)" '. + {temp: $t}' ;;
+        end|kill)
+            shift
+            local force=false pid name uid bad="" sys="" ok=0
+            [ "${1:-}" = "--force" ] && { force=true; shift; }
+            [ $# -ge 1 ] || die "usage: sakura tasks end [--force] <pid>..."
+            for pid in "$@"; do
+                [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" -gt 1 ] || die "bad process number: $pid"
+                [ -d "/proc/$pid" ] || continue
+                name=$(cat "/proc/$pid/comm" 2>/dev/null || true); uid=$(stat -c %u "/proc/$pid" 2>/dev/null || echo -1)
+                if [[ "$name" =~ $TASKS_PROTECTED ]] || [ "$pid" = "$$" ]; then bad="$name"; continue; fi
+                if [ "$uid" != "$(id -u)" ]; then sys="$name"; continue; fi
+                if $force; then kill -KILL "$pid" 2>/dev/null && ok=$((ok + 1)); else kill -TERM "$pid" 2>/dev/null && ok=$((ok + 1)); fi
+            done
+            [ -n "$bad" ] && [ "$ok" = 0 ] && die "$bad keeps your desktop running, so Sakura won't end it"
+            [ -n "$sys" ] && [ "$ok" = 0 ] && die "$sys is a system process; ending it needs admin rights"
+            echo "ended $ok" ;;
+        open) bash "$QS_MANAGER" toggle tasks ;;
+        *) die "usage: sakura tasks list | perf | end [--force] <pid>... | open" ;;
+    esac
+}
+
 cmd_help() {
     cat <<'H'
 sakura — Sakura control
@@ -2504,6 +2680,8 @@ sakura — Sakura control
   sakura widgets edit|add|remove|get   desktop widgets (Super+Shift+W to edit)
   sakura window minimize|restore|maximize|close|menu
   sakura window style tiling|free      how windows behave (free = like Windows)
+  sakura menu start                    the quick menu (right-click the gear)
+  sakura tasks list|perf|end <pid>|open   Task Manager (Ctrl+Shift+Esc)
   sakura style list|apply|save|export|import|delete   one-click looks
   sakura cursor list|set|size|color|import|remove     your mouse cursor
   sakura setup [open|done]        the first-login setup wizard
@@ -2564,6 +2742,8 @@ case "${1:-help}" in
     style|styles)   shift; cmd_style "$@" ;;
     widgets|widget) shift; cmd_widgets "$@" ;;
     window|windows) shift; cmd_window "$@" ;;
+    menu) shift; cmd_menu "$@" ;;
+    tasks|task|taskmanager) shift; cmd_tasks "$@" ;;
     media)          cmd_media ;;
     lyrics)         shift; cmd_lyrics "$@" ;;
     weather)        shift; cmd_weather "$@" ;;

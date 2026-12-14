@@ -138,6 +138,7 @@ Item {
         { t: "Keys & passwords", sub: "VPN profiles and private keys", page: "keys", w: "keys secrets api token password vpn profile import" },
         { t: "Desktop widgets", sub: "Clock, music, lyrics, weather on your wallpaper", page: "bar", w: "widgets widget desktop clock lyrics weather calendar notes todo stats now playing" },
         { t: "Free up space", sub: "Delete old system versions", page: "system", w: "clean garbage collect free space disk storage delete old versions" },
+        { t: "Task Manager", sub: "See what's running, end a stuck app", page: "@tasks", w: "task manager processes running end task kill frozen stuck cpu memory ram performance startup ctrl shift esc" },
         { t: "About Sakura", sub: "Credits, version, license", page: "about", w: "about sakura credits creator made by version license" },
         { t: "Update & apply", sub: "Apply changes, update, roll back", page: "system", w: "update upgrade apply rebuild rollback generations backup save github" }
     ]
@@ -255,6 +256,7 @@ Item {
             closeMe(); break;
         case "setting":
             if (r.page === "@wallpaper") Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"]);
+            else if (r.page === "@tasks") Quickshell.execDetached(["sakura", "tasks", "open"]);
             else Quickshell.execDetached(["sakura", "open", r.page]);
             break;
         case "file":

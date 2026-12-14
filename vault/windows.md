@@ -34,6 +34,7 @@ In the shortcuts list, `bindc` entries get ids ending in `+CLICK` so they don't 
 - Click: open, jump to, or minimize the app if it's already in front (several windows: cycle). All minimized: restore the last one.
 - Minimized windows show as hollow dots.
 - Right-click: menu drawn by `Widgets.qml` (its windows, new window, minimize/restore all, pin, remove, close).
-- Hover mode: the 3px edge strip starts showing it; a **fixed** area where the dock sits keeps it up, plus a 1.4 s grace period. (It used to follow the slide animation, so the dock popped up and vanished if the mouse didn't move.) It stays hidden while a fullscreen app is in front, even in "always" mode.
+- Hover mode: touching the 3px edge strip pops it out (unless a fullscreen app is in front); a fixed area where the dock sits keeps it out; a 1.2 s grace period gives you time to reach it; it hides 0.7 s after the mouse leaves.
+- **Hover is detected by one `HoverHandler` on `stage`, the parent of everything.** A handler on a sibling *under* the icons loses hover as soon as the mouse is over an icon (the icon's `MouseArea` takes it), which made the dock vanish before you could click. Tested: sibling = false over an icon, parent = true. Don't move it back.
 
 Related: [Desktop widgets](widgets.md), [Appearance and styles](appearance.md), [Troubleshooting](troubleshooting.md)

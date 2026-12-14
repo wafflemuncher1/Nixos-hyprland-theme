@@ -47,6 +47,7 @@ function getLayout(name, mx, my, mw, mh, userScale, barBottom) {
 
         // --- Central Large Tools ---
         "focustime": { w: s(900, scale), h: s(700, scale), rx: Math.floor((mw/2)-(s(900, scale)/2)), ry: Math.floor((mh/2)-(s(700, scale)/2)), comp: "focustime/FocusTimePopup.qml" },
+        "tasks":     { w: s(1100, scale), h: s(740, scale), rx: Math.floor((mw/2)-(s(1100, scale)/2)), ry: Math.max(s(60, scale), Math.floor((mh/2)-(s(740, scale)/2))), comp: "tasks/TaskManager.qml" },
 
         // --- Extralarge / Custom Centered ---
         "sakura":    { w: s(1240, scale), h: s(800, scale), rx: Math.floor((mw/2)-(s(1240, scale)/2)), ry: Math.max(s(60, scale), Math.floor((mh/2)-(s(800, scale)/2))), comp: "sakura/SakuraSettings.qml" },
