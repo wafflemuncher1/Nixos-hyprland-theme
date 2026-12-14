@@ -43,6 +43,9 @@
       "blur": true,
       "blur_size": 8,
       "inactive_opacity": 90,
+      "active_opacity": 100,
+      "dim": 10,
+      "border_color": "",
       "shadow": true,
       "animations": true,
       "anim_speed": "relaxed"
@@ -53,7 +56,8 @@
       "name": "Sakura-Cursors-1e1e2e-89b4fa",
       "base": "#1e1e2e",
       "outline": "#89b4fa"
-    }
+    },
+    "style": "Midnight"
   },
   "power": {
     "lid": "suspend",
