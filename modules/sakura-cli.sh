@@ -2668,7 +2668,31 @@ cmd_debug() {
             echo "  $(nproc) threads, $(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo) GB RAM free, load $(cut -d' ' -f1-3 /proc/loadavg)"
             echo "  swap: $(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{ if (t == 0) print "none"; else printf "%.1f GB, %.1f GB used", t/1048576, (t-f)/1048576 }' /proc/meminfo)$(grep -q zram /proc/swaps 2>/dev/null && echo " (zram)")"
             echo "  quickshell: $(pgrep -f 'quickshell.*\.qml' 2>/dev/null | xargs -r ps -o rss= -p 2>/dev/null | awk '{n++; t+=$1} END{printf "%d processes, %.0f MB", n, t/1024}')"
-            echo "  leftovers: $(pgrep -fc 'scripts/quickshell/watchers/' 2>/dev/null || true) watcher scripts, $(pgrep -u "$(id -u)" -fc 'dbus-monitor' 2>/dev/null || true) dbus-monitor, $(pgrep -fc 'bluetoothctl' 2>/dev/null || true) bluetoothctl"
+            echo "  up $(awk '{printf "%dh %dm", $1/3600, $1%3600/60}' /proc/uptime)"
+            # orphans: helper processes whose Quickshell parent is gone
+            ps -eo pid=,ppid=,etimes=,args= 2>/dev/null | awk '
+                { pid=$1; pp[pid]=$2; age[pid]=$3; $1=$2=$3=""; a[pid]=substr($0,4) }
+                END {
+                    for (p in a) {
+                        k = ""
+                        if (a[p] ~ /scripts\/quickshell\/watchers\//) k = "watcher"
+                        else if (a[p] ~ /^dbus-monitor/) k = "dbus-monitor"
+                        else if (a[p] ~ /bluetoothctl/ && a[p] !~ /^(timeout|bash|sh|awk|ps) /) k = "bluetoothctl"
+                        if (k == "") continue
+                        own = 0; q = pp[p]
+                        for (n = 0; n < 12 && q > 1; n++) { if (a[q] ~ /quickshell.*\.qml/) { own = 1; break } q = pp[q] }
+                        total[k]++; if (!own) { orphan[k]++; if (k == "bluetoothctl") bt = bt sprintf("\n    bluetoothctl pid %s, %d min old, parent: %s", p, age[p]/60, substr(a[pp[p]], 1, 60)) }
+                    }
+                    printf "  helpers: %d watchers, %d dbus-monitor, %d bluetoothctl; orphaned (shell gone): %d, %d, %d%s\n", \
+                        total["watcher"], total["dbus-monitor"], total["bluetoothctl"], orphan["watcher"], orphan["dbus-monitor"], orphan["bluetoothctl"], bt
+                }'
+            echo "== what the load number is made of (5 quick looks)"
+            local r=0 bl=0 i
+            for i in 1 2 3 4 5; do
+                r=$((r + $(awk '/procs_running/{print $2}' /proc/stat))); bl=$((bl + $(awk '/procs_blocked/{print $2}' /proc/stat))); sleep 0.2
+            done
+            echo "  on average $((r / 5)) running, $((bl / 5)) waiting on disk"
+            ps -eo stat=,comm= 2>/dev/null | awk '$1 ~ /^D/ {n[$2]++} END {for (c in n) printf "  waiting on disk: %s (%d)\n", c, n[c]}' | head -5
             echo "== how long sakura commands take"
             tm "read the sakura script" bash -n "$0"
             for c in version "ui get" "look get" "profile get" status "apps list" stats "tasks list"; do
