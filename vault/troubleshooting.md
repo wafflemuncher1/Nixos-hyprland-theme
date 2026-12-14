@@ -1,0 +1,35 @@
+---
+title: Troubleshooting
+date: 2026-12-13
+tags: [sakura, bugs]
+---
+
+# Troubleshooting
+
+Bugs we already hit. Check here before debugging something that looks familiar.
+
+## Quick commands for Zane
+
+- Hyprland config errors: `hyprctl configerrors`
+- Rebuild log: `sakura log` (or `$XDG_RUNTIME_DIR/sakura/rebuild.log`)
+- Restart the shell: `pkill quickshell; ~/.config/hypr/scripts/qs_manager.sh close` (the watchdog brings it back)
+
+## Fixed bugs
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| App search showed no apps | A killed `Process` drops its callback | `Cmd` queues the newest request instead of killing |
+| Dock or bar vanished when moved to another side | Layer anchors changed live | Read side/position once at startup, `Quickshell.reload` on change |
+| Dock: `required property var modelData` clash | Window already has `modelData` | Read `dock.items[index]` |
+| Chrome not pinning | Desktop id is `com.google.Chrome` | Alias + `pinMap` |
+| `libvirtd` failed: TPM unseal, then "Encrypted file too short" | Bad libvirt secret key | Self-healing `sakura-libvirt-key` script remakes it with the host key |
+| Rebuild reported as failed though it switched | Exit 4 from a failed unit | Return 100 = "Applied, but X didn't start" |
+| Lid setting needed a reboot | logind only reads config at start | Runtime drop-in in `/run/systemd/logind.conf.d` + HUP |
+| Config changes not showing after rebuild | `rsync --update` skipped newer-looking files | Plain `rsync -a` |
+| `$active_border` errors in `hyprctl configerrors` | Colors file missing on first run | Source `colors*.conf` + fallback values in `variables.conf` |
+| `boot.initrd.systemd.enable` eval error | Option removed in this nixpkgs | Removed it |
+| Neovim treesitter error on start | `nvim-treesitter.configs` gone in new versions | `pcall` + fall back to `vim.treesitter.start` |
+| `sakura style apply sakura` said "not a style file" | A file named `sakura` in the current folder was read as a path | Look up style ids before paths |
+| Git merge blocked by local `sakura.json` changes | Zane's settings uncommitted | Install command commits first |
+
+Related: [Testing](testing.md), [Architecture](architecture.md)
