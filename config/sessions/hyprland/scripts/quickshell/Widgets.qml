@@ -66,14 +66,15 @@ Scope {
 
     // ------------------------------------------------------------- right-click menus
     property var menu: null
-    // Open one from anywhere: qs -p <this file> ipc call menu show '<url-encoded json>'
+    // Open one from anywhere: qs -p <this file> ipc call menu popup '<url-encoded json>'
     //   {x, y (screen coords), place: cursor|above|left|right, title,
     //    items: [{t, icon, run: [argv] or runs: [[argv], ...], danger, on, dim}, {sep: true},
     //            {row, chips: [{t, on, run}]}]}
     IpcHandler {
         target: "menu"
         // spec is URL-encoded JSON (raw JSON gets split up by the qs command line)
-        function show(spec: string): void {
+        // not "show": that word is a qs ipc command itself, so the call never got here
+        function popup(spec: string): void {
             try { root.openMenu(JSON.parse(spec.trim().startsWith("%") ? decodeURIComponent(spec) : spec)); } catch (e) { console.warn("menu: bad spec", e); }
         }
         function close(): void { root.menu = null; }
