@@ -16,6 +16,7 @@ tags: [sakura, appearance, styles, cursor]
 | Widget colors for all widgets | `settings.json` `.widgets.look` | `sakura widgets look textColor/accentColor/bg <v>` |
 | Cursor | `sakura.json` `.ui.cursor` -> `sakura-cursor.conf` | `sakura cursor` |
 | Interface size | `settings.json` `uiScale` | `sakura ui set uiScale 1.1` |
+| Window style (tiling or free) | `sakura.json` `.ui.windows` -> `~/.config/hypr/sakura-windows.conf` | `sakura window style free` |
 
 ## Styles
 
@@ -31,4 +32,4 @@ A style is a JSON file: `sakuraStyle: 1`, `name`, `description`, then optional `
 
 Built from SVGs in `config/cursors/sakura` with `rsvg-convert` + `xcursorgen` into `~/.local/share/icons/Sakura-Cursors-<fill>-<outline>`. Takes about 6 seconds. Applied with `hyprctl setcursor` and gsettings. Installed themes and imported archives (.zip / .tar.gz) also work.
 
-Related: [Settings app](settings-app.md), [Desktop widgets](widgets.md), [Sakura CLI](sakura-cli.md)
+Related: [Settings app](settings-app.md), [Desktop widgets](widgets.md), [Sakura CLI](sakura-cli.md), [Windows and the dock](windows.md)

@@ -31,5 +31,6 @@ Bugs we already hit. Check here before debugging something that looks familiar.
 | Neovim treesitter error on start | `nvim-treesitter.configs` gone in new versions | `pcall` + fall back to `vim.treesitter.start` |
 | `sakura style apply sakura` said "not a style file" | A file named `sakura` in the current folder was read as a path | Look up style ids before paths |
 | Git merge blocked by local `sakura.json` changes | Zane's settings uncommitted | Install command commits first |
+| Dock popped up then vanished; right-click menu closed before you could use it | Hover area followed the slide animation; menu closed on a timer | Fixed hover area + grace period; menus moved to `Widgets.qml` and close on an outside click |
 
 Related: [Testing](testing.md), [Architecture](architecture.md)
