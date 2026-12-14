@@ -105,7 +105,10 @@ Scope {
     readonly property var menuIcons: ({
         min: 0xF05B0, max: 0xF05AF, float: 0xF0E57, close: 0xF05AD, new: 0xF0415, pin: 0xF0403, unpin: 0xF0404,
         remove: 0xF01B4, wall: 0xF02E9, widgets: 0xF056E, eye: 0xF0208, eyeoff: 0xF0209, term: 0xF018D,
-        files: 0xF024B, palette: 0xF03D8, settings: 0xF0493, win: 0xF0614, restore: 0xF05B2 })
+        files: 0xF024B, palette: 0xF03D8, settings: 0xF0493, win: 0xF0614, restore: 0xF05B2,
+        search: 0xF0349, apps: 0xF003B, store: 0xF04DC, tasks: 0xF0127, wifi: 0xF05A9, display: 0xF0379,
+        system: 0xF06B0, lock: 0xF033E, sleep: 0xF0904, logout: 0xF0343, restart: 0xF0709, power: 0xF0425,
+        kill: 0xF015C })
     function menuIcon(k) { let c = menuIcons[k]; return c ? String.fromCodePoint(c) : ""; }
 
     // ------------------------------------------------------------- media + lyrics
@@ -487,13 +490,15 @@ Scope {
                                         }
                                     }
 
-                                    Item {   // a row of small buttons (e.g. Move to: 1 2 3 4 5)
+                                    Item {   // a row of small buttons (e.g. Move to: 1 2 3 4 5, or power icons)
+                                        id: chipRow
                                         visible: !!mi.modelData.row
                                         anchors.fill: parent
+                                        property string tip: ""
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
                                             x: menuWin.s(10)
-                                            text: mi.modelData.row || ""
+                                            text: chipRow.tip || mi.modelData.row || ""
                                             font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(11); font.weight: Font.Bold
                                             color: theme.subtext0
                                         }
@@ -506,15 +511,22 @@ Scope {
                                                 delegate: Rectangle {
                                                     id: chip
                                                     required property var modelData
-                                                    width: menuWin.s(24); height: menuWin.s(24); radius: menuWin.s(7)
-                                                    color: chip.modelData.on ? theme.pink : (chMa.containsMouse ? Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.22) : Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.07))
+                                                    readonly property bool iconOnly: !!chip.modelData.icon
+                                                    readonly property color tint: chip.modelData.danger ? theme.red : theme.pink
+                                                    width: menuWin.s(iconOnly ? 28 : 24); height: menuWin.s(iconOnly ? 28 : 24); radius: menuWin.s(8)
+                                                    color: chip.modelData.on ? theme.pink : (chMa.containsMouse ? Qt.rgba(tint.r, tint.g, tint.b, 0.25) : Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.07))
                                                     Text {
                                                         anchors.centerIn: parent
-                                                        text: chip.modelData.t
-                                                        font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(11); font.weight: Font.Black
-                                                        color: chip.modelData.on ? theme.crust : theme.text
+                                                        text: chip.iconOnly ? root.menuIcon(chip.modelData.icon) : chip.modelData.t
+                                                        font.family: chip.iconOnly ? "Iosevka Nerd Font" : "JetBrains Mono"
+                                                        font.pixelSize: menuWin.s(chip.iconOnly ? 15 : 11); font.weight: Font.Black
+                                                        color: chip.modelData.on ? theme.crust : (chMa.containsMouse && chip.modelData.danger ? theme.red : theme.text)
                                                     }
-                                                    MouseArea { id: chMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.runItem(chip.modelData) }
+                                                    MouseArea {
+                                                        id: chMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                        onContainsMouseChanged: chipRow.tip = containsMouse ? (chip.modelData.tip || "") : ""
+                                                        onClicked: root.runItem(chip.modelData)
+                                                    }
                                                 }
                                             }
                                         }

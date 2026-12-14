@@ -758,7 +758,12 @@ Variants {
                                 id: settingsMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle sakura"])
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                // left: settings · right: quick menu (shortcuts + power), like right-clicking Start
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton) Quickshell.execDetached(["sakura", "menu", "start"]);
+                                    else Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle sakura"]);
+                                }
                             }
                         }
 

@@ -20,6 +20,7 @@ tags: [sakura, roadmap]
 - Appearance redesign: tabs, color pickers, see-through controls, styles affect widgets.
 - This vault.
 - Right-click menus (desktop, windows, dock), Super + H minimize, free window style, dock fixes.
+- Task Manager (Ctrl+Shift+Esc) and the gear's quick menu with power options.
 
 ## Parked (not started)
 

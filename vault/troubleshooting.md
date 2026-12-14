@@ -33,6 +33,8 @@ Bugs we already hit. Check here before debugging something that looks familiar.
 | `sakura style apply sakura` said "not a style file" | A file named `sakura` in the current folder was read as a path | Look up style ids before paths |
 | Git merge blocked by local `sakura.json` changes | Zane's settings uncommitted | Install command commits first |
 | Widgets, desktop right-click and dock menus all gone; log says `NotesWidget is not a type` | A comment with `{` above the imports in `Widgets.qml`. Quickshell stops reading imports at the first line containing `{`, so `import "widgets"` was skipped | Never put `{` above the imports in a QML file, comments included (check in [Testing](testing.md)) |
+| Dock still vanished before you could click an icon | Its hover handler sat on a sibling under the icons; the icons' own hover hid the mouse from it | One `HoverHandler` on the common parent (`stage`) |
+| Task Manager hung on load | `property var data` on the root Item clashes with Item's built-in `data` | Renamed to `info`; never reuse built-in names |
 | Dock popped up then vanished; right-click menu closed before you could use it | Hover area followed the slide animation; menu closed on a timer | Fixed hover area + grace period; menus moved to `Widgets.qml` and close on an outside click |
 
 Related: [Testing](testing.md), [Architecture](architecture.md)

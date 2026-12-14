@@ -99,18 +99,23 @@ Variants {
             }
 
             // ---------------------------------------------------------- show / hide
-            // The edge strip only *starts* showing the dock; after that a fixed
-            // area where the dock will be keeps it up (it doesn't move with the
-            // slide animation, which is what made it pop up and vanish before).
-            // A grace period covers the moment before the mouse moves again.
-            property bool edgeHot: false            // mouse on the edge strip (and nothing is fullscreen)
+            // One HoverHandler on `stage`, the parent of everything. It used to
+            // sit on a sibling *under* the icons, and the icons' own hover (for
+            // tooltips) hid the mouse from it: moving onto an icon looked like
+            // leaving, so the dock vanished before you could click.
+            // Input only reaches this window through the mask (edge strip, plus
+            // the dock's area while it's out), so "mouse is in" means exactly that.
+            property bool up: false                 // popped out (hover mode)
             property bool fullscreenApp: false      // a video/game is fullscreen: stay out of the way
-            readonly property bool hovering: hitHover.hovered || edgeHot
-            readonly property bool shown: (always && !fullscreenApp) || hovering || hideDelay.running || grace.running
-            onHoveringChanged: if (!hovering) hideDelay.restart()
+            readonly property bool pointerIn: anyHover.hovered
+            readonly property bool shown: (always && !fullscreenApp) || up
+            onPointerInChanged: {
+                if (pointerIn) { hideDelay.stop(); if (!shown) edgeTouched(); }
+                else if (up) hideDelay.restart();
+            }
             onShownChanged: if (shown) { poll(); usageCmd.running = true; }
-            Timer { id: hideDelay; interval: 600 }
-            Timer { id: grace; interval: 1400 }
+            Timer { id: hideDelay; interval: 700; onTriggered: if (!dock.pointerIn && !grace.running) dock.up = false }
+            Timer { id: grace; interval: 1200; onTriggered: if (!dock.pointerIn) hideDelay.restart() }   // time to reach the dock
             property bool edgeCheck: false
             function edgeTouched() { edgeCheck = true; poll(); }
 
@@ -216,7 +221,7 @@ Variants {
                         dock.fullscreenApp = !!front && (front.fullscreen === true || Number(front.fullscreen) > 0) && front.workspace && front.workspace.id > 0;
                         if (dock.edgeCheck) {
                             dock.edgeCheck = false;
-                            if (stripMa.containsMouse && !dock.fullscreenApp) { dock.edgeHot = true; grace.restart(); }
+                            if (dock.pointerIn && !dock.fullscreenApp) { dock.up = true; grace.restart(); }
                         }
                     }
                 }
@@ -317,6 +322,11 @@ Variants {
             }
             Timer { id: pollSoon; interval: 250; onTriggered: dock.poll() }
 
+            Item {
+            id: stage
+            anchors.fill: parent
+            HoverHandler { id: anyHover }
+
             // ---------------------------------------------------------- edge trigger
             Item {
                 id: edgeStrip
@@ -324,11 +334,6 @@ Variants {
                 y: dock.side === "bottom" ? parent.height - dock.strip : 0
                 width: dock.vertical ? dock.strip : parent.width
                 height: dock.vertical ? parent.height : dock.strip
-                MouseArea {
-                    id: stripMa; anchors.fill: parent; hoverEnabled: true
-                    enabled: !dock.always || dock.fullscreenApp
-                    onContainsMouseChanged: if (containsMouse) dock.edgeTouched(); else dock.edgeHot = false
-                }
             }
 
             // where the dock sits when it's out, plus the gap to the edge and a
@@ -341,7 +346,6 @@ Variants {
                 y: dock.side === "bottom" ? parent.height - reach : (parent.height - box.height) / 2 - m
                 width: dock.side === "bottom" ? box.width + m * 2 : reach
                 height: dock.side === "bottom" ? reach : box.height + m * 2
-                HoverHandler { id: hitHover }
             }
 
             // ---------------------------------------------------------- the dock
@@ -519,6 +523,7 @@ Variants {
                 y: !target ? 0 : dock.side === "bottom" ? box.y - height - dock.s(8) : at.y + target.height / 2 - height / 2
                 Text { id: tipT; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: dock.s(11); font.weight: Font.Bold; color: theme.text }
             }
+            }   // stage
         }
     }
 }

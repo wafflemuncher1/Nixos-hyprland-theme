@@ -17,6 +17,7 @@ Source: `modules/sakura-cli.sh`, installed as `sakura`. `sakura help` prints the
 | Rebuild | `rebuild`, `rebuild-status`, `log`, `rollback`, `generations`, `update`, `clean` / `gc`, `status`, `save` | n/a |
 | Look | `look get / set / reset`, `theme`, `ui`, `style`, `cursor`, `widgets` | live |
 | Windows | `window minimize / restore / maximize / close <address>`, `window menu` (Super + right-click), `window click` (Super + double-click), `window style tiling / free` | live |
+| Menus & tasks | `menu start` (quick menu: right-click the gear), `tasks list / perf / end [--force] <pid>... / open` (Task Manager, Ctrl+Shift+Esc) | live |
 | System | `timezone`, `language`, `display`, `power` (incl. lid), `input`, `keys`, `game` | language: rebuild; others: live |
 | Network | `net` (vpn, dns, tor, tailscale, mac), `vpn-scan`, `secrets` | live through `sakura-net` |
 | Data for widgets | `media`, `lyrics`, `weather`, `stats`, `notes` | n/a |
