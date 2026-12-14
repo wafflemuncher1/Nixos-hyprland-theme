@@ -57,7 +57,8 @@
       "base": "#1e1e2e",
       "outline": "#89b4fa"
     },
-    "style": "Midnight"
+    "style": "Midnight",
+    "windows": "tiling"
   },
   "power": {
     "lid": "suspend",
