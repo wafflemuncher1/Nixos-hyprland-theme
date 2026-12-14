@@ -13,13 +13,21 @@ The laptop is a 4-thread Ryzen 3 3250U with an integrated GPU and 6 GB RAM, so e
 
 `sakura debug speed` prints: free RAM and load, how much memory Quickshell uses, how long common `sakura` commands take, a timeline of opening Settings (from the shell log's `sakura-timing` marks in `Main.qml` and `SakuraSettings.qml`), the busiest processes while idle, and whether the warm-up ran. Ask Zane to paste it before guessing.
 
+## First real numbers from the laptop (Dec 14)
+
+- 1.2 GB free of 6 GB (Chrome 3.9 GB), **no swap at all**, load 4-5 with little CPU busy: memory thrashing. Fixed with zram (`zramSwap` in `configuration.nix`, 50% of RAM, zstd, swappiness 100).
+- `qs_manager.sh` took ~1 s before Main even got an open request (five `pgrep -f` scans first). Now the request goes out first and the watchdog runs in the background with one `pgrep`: ~14 ms on the server.
+- Leaks: 37 `dbus-monitor` (Bluetooth watcher and the top bar's music watcher, left waiting forever after each shell restart) and 4 `bluetoothctl` (Network popup scan piped from `sleep infinity`). Watchers now time out, the scan stops after a minute, and leftovers are cleared at login and whenever the top bar has to be restarted.
+- Opening Settings once Main had the request: ~230 ms. Quickshell itself: 5 processes, ~780 MB.
+
 ## Rules
 
 - **No endless animations on things that are always on screen.** An infinite animation redraws its whole window every frame. Popups had 90-second "orbit" drifts (frozen now). Pulses should be a few `loops`, or tied to a real state (`running: busy`).
 - **Don't poll with a new bash process every second.** Each `Process` run starts bash (and maybe the 2,600-line `sakura` script). Prefer events: Hyprland events (`import Quickshell.Hyprland`, `Hyprland.rawEvent`), `inotifywait`, `FileView { watchChanges: true }`, or a long-running `-F/--follow` process. If you must poll, poll slowly and only while the thing is visible.
 - **Build only what's visible.** Pages in Loaders (see [Settings app](settings-app.md)); popups are created on open by `Main.qml`.
 - **Compile ahead.** Quickshell skips Qt's compile cache, so big popups are compiled in the background after login (`warmUp` in `Main.qml`, see [Architecture](architecture.md)).
-- **Watcher scripts must time out** (`read -t`), or every shell restart leaves another copy running.
+- **Watcher scripts must time out** (`read -t`, `timeout N`), or every shell restart leaves another copy running. Never pipe from `sleep infinity`.
+- **Launch scripts do the user-visible part first** and slow bookkeeping in the background.
 
 ## Done so far (Dec 2026)
 

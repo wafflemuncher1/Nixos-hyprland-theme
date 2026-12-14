@@ -51,6 +51,17 @@ in
   # the boot is almost over, and you never see it).
   boot.initrd.kernelModules = [ "amdgpu" ];
 
+  # Compressed swap in RAM. This laptop has 6 GB and no swap partition, so
+  # when Chrome and friends fill memory Linux had nowhere to put idle pages
+  # and kept re-reading programs from disk (high load, everything slow).
+  # zram keeps idle memory compressed (usually 2-3x) instead.
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 50;
+  };
+  boot.kernel.sysctl."vm.swappiness" = 100;   # zram is cheap, use it before dropping program code
+
   # Quiet boot
   boot.consoleLogLevel = 0;
   boot.kernelParams = [

@@ -2666,7 +2666,9 @@ cmd_debug() {
             tm() { local label="$1"; shift; s=$(ms); "$@" >/dev/null 2>&1; e=$(ms); printf '  %-28s %6d ms\n' "$label" $((e - s)); }
             echo "== this computer"
             echo "  $(nproc) threads, $(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo) GB RAM free, load $(cut -d' ' -f1-3 /proc/loadavg)"
-            echo "  quickshell: $(ps -C quickshell -o rss= 2>/dev/null | awk '{n++; t+=$1} END{printf "%d processes, %.0f MB", n, t/1024}')"
+            echo "  swap: $(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{ if (t == 0) print "none"; else printf "%.1f GB, %.1f GB used", t/1048576, (t-f)/1048576 }' /proc/meminfo)$(grep -q zram /proc/swaps 2>/dev/null && echo " (zram)")"
+            echo "  quickshell: $(pgrep -f 'quickshell.*\.qml' 2>/dev/null | xargs -r ps -o rss= -p 2>/dev/null | awk '{n++; t+=$1} END{printf "%d processes, %.0f MB", n, t/1024}')"
+            echo "  leftovers: $(pgrep -fc 'scripts/quickshell/watchers/' 2>/dev/null || true) watcher scripts, $(pgrep -u "$(id -u)" -fc 'dbus-monitor' 2>/dev/null || true) dbus-monitor, $(pgrep -fc 'bluetoothctl' 2>/dev/null || true) bluetoothctl"
             echo "== how long sakura commands take"
             tm "read the sakura script" bash -n "$0"
             for c in version "ui get" "look get" "profile get" status "apps list" stats "tasks list"; do
