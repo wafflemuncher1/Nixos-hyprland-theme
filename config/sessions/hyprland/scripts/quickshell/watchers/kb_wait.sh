@@ -9,5 +9,6 @@ else
     sleep 10 > "$PIPE" &
 fi
 
-read -r _ < "$PIPE"
+# -t 60: if the shell restarts, this copy is orphaned; it must not live forever
+read -r -t 60 _ < "$PIPE"
 sleep 0.05

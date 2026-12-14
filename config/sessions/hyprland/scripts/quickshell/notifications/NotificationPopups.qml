@@ -56,7 +56,7 @@ PanelWindow {
         }
     }
     Timer {
-        interval: 1000; running: true; repeat: true; triggeredOnStart: true
+        interval: 3000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: dndPoller.running = true
     }
 
@@ -77,7 +77,7 @@ PanelWindow {
 
         property real globalOrbitAngle: 0
         NumberAnimation on globalOrbitAngle {
-            from: 0; to: Math.PI * 2; duration: 25000; loops: Animation.Infinite; running: true
+            from: 0; to: Math.PI * 2; duration: 25000; loops: Animation.Infinite; running: popupList.count > 0
         }
 
         ListView {

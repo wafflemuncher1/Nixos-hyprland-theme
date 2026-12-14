@@ -14,6 +14,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 Variants {
     model: Quickshell.screens
@@ -227,7 +228,16 @@ Variants {
                 }
             }
             property string lastClients: ""
-            Timer { interval: 900; repeat: true; running: dock.enabledSetting && (dock.shown || dock.always); onTriggered: dock.poll() }
+            // Window changes arrive as Hyprland events, so the dock updates right
+            // away; the slow timer is only a safety net.
+            Connections {
+                target: Hyprland
+                function onRawEvent(event) {
+                    if (/^(openwindow|closewindow|activewindowv2|movewindowv2|windowtitlev2|changefloatingmode|fullscreen)$/.test(event.name)) evPoll.restart();
+                }
+            }
+            Timer { id: evPoll; interval: 60; onTriggered: dock.poll() }
+            Timer { interval: 5000; repeat: true; running: dock.enabledSetting && (dock.shown || dock.always); onTriggered: dock.poll() }
 
             Process {
                 id: settingsReader

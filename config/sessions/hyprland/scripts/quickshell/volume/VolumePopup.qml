@@ -76,7 +76,7 @@ Item {
     
     property real globalOrbitAngle: 0
     NumberAnimation on globalOrbitAngle {
-        from: 0; to: Math.PI * 2; duration: 90000; loops: Animation.Infinite; running: true
+        from: 0; to: Math.PI * 2; duration: 90000; loops: Animation.Infinite; running: false /* still: a full-window redraw every frame for a 90 s drift */
     }
 
     // Top Orb Active State Links

@@ -2655,6 +2655,48 @@ cmd_tasks() {
     esac
 }
 
+# ---- debug: where does the time go? -----------------------------------------
+# `sakura debug speed` times the sakura command itself, then opens Settings and
+# reads the timing marks the shell writes to its log (Main.qml, Settings).
+cmd_debug() {
+    case "${1:-speed}" in
+        speed)
+            local now t0 c s e main log
+            ms() { echo $(( $(date +%s%N) / 1000000 )); }
+            tm() { local label="$1"; shift; s=$(ms); "$@" >/dev/null 2>&1; e=$(ms); printf '  %-28s %6d ms\n' "$label" $((e - s)); }
+            echo "== this computer"
+            echo "  $(nproc) threads, $(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo) GB RAM free, load $(cut -d' ' -f1-3 /proc/loadavg)"
+            echo "  quickshell: $(ps -C quickshell -o rss= 2>/dev/null | awk '{n++; t+=$1} END{printf "%d processes, %.0f MB", n, t/1024}')"
+            echo "== how long sakura commands take"
+            tm "read the sakura script" bash -n "$0"
+            for c in version "ui get" "look get" "profile get" status "apps list" stats "tasks list"; do
+                # shellcheck disable=SC2086
+                tm "sakura $c" "$0" $c
+            done
+            echo "== opening Settings (it will pop up for a few seconds)"
+            main="$HOME/.config/hypr/scripts/quickshell/Main.qml"
+            bash "$QS_MANAGER" close >/dev/null 2>&1; sleep 1
+            t0=$(ms)
+            bash "$QS_MANAGER" open sakura home >/dev/null 2>&1
+            printf '  %-28s %6d ms\n' "open request sent" $(( $(ms) - t0 ))
+            sleep 4
+            log=$(qs log -p "$main" -t 400 2>/dev/null | grep -o 'sakura-timing [a-z-]* [0-9]*.*' | awk -v t0="$t0" '$3 >= t0')
+            if [ -z "$log" ]; then
+                echo "  (no timing marks found in the shell log; is Main running?)"
+            else
+                awk -v t0="$t0" '{ printf "  %-28s %6d ms after the click\n", $2 (NF > 3 ? " (" $4 ")" : ""), $3 - t0 }' <<<"$log"
+            fi
+            bash "$QS_MANAGER" close >/dev/null 2>&1
+            echo "== busiest things while idle (over 3 seconds)"
+            "$0" tasks list >/dev/null 2>&1; sleep 3
+            "$0" tasks list 2>/dev/null | jq -r '[.apps[], .background[], .system[]] | sort_by(-.cpu) | .[:8][] | "  \(.cpu | tostring | .[0:5] | . + "%")\t\(.name) (\(.count))\t\((.mem / 1024) | floor) MB"' | column -t -s $'\t' || true
+            echo "== warm-up (compiles popups in the background after login)"
+            qs log -p "$main" -t 4000 2>/dev/null | grep -c 'sakura-timing warm' | awk '{print "  " ($1 > 0 ? "ran" : "has not run yet (wait 30 s after login)")}' || true
+            ;;
+        *) die "usage: sakura debug speed" ;;
+    esac
+}
+
 cmd_help() {
     cat <<'H'
 sakura — Sakura control
@@ -2747,6 +2789,7 @@ case "${1:-help}" in
     window|windows) shift; cmd_window "$@" ;;
     menu) shift; cmd_menu "$@" ;;
     tasks|task|taskmanager) shift; cmd_tasks "$@" ;;
+    debug) shift; cmd_debug "$@" ;;
     media)          cmd_media ;;
     lyrics)         shift; cmd_lyrics "$@" ;;
     weather)        shift; cmd_weather "$@" ;;

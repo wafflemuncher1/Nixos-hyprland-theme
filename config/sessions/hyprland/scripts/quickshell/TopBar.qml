@@ -185,7 +185,7 @@ Variants {
             }
 
             Timer {
-                interval: 500; running: true; repeat: true
+                interval: 1500; running: true; repeat: true
                 onTriggered: {
                     recPoller.running = false;
                     recPoller.running = true;
@@ -203,7 +203,7 @@ Variants {
             }
 
             Timer {
-                interval: 2000; running: true; repeat: true
+                interval: 15000; running: true; repeat: true
                 onTriggered: {
                     updatePoller.running = false;
                     updatePoller.running = true;
@@ -794,12 +794,12 @@ Variants {
                                 
                                 SequentialAnimation on scale {
                                     running: barWindow.isUpdateVisible && !updateButton.isHovered
-                                    loops: Animation.Infinite
+                                    loops: 3
                                     NumberAnimation { from: 1.0; to: 1.3; duration: 2000; easing.type: Easing.OutCubic }
                                 }
                                 SequentialAnimation on opacity {
                                     running: barWindow.isUpdateVisible && !updateButton.isHovered
-                                    loops: Animation.Infinite
+                                    loops: 3
                                     NumberAnimation { from: 0.15; to: 0.0; duration: 2000; easing.type: Easing.OutCubic }
                                 }
                             }

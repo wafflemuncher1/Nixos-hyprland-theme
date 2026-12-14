@@ -78,7 +78,7 @@ PanelWindow {
     // Warm-up. Quickshell loads files through its own URL scheme, so Qt's
     // compile cache never kicks in: the first time a popup opens after login
     // its whole file gets compiled (Settings alone is ~6,500 lines, several
-    // seconds on a slow CPU). After login settles, compile the popups people
+    // seconds on a slow CPU). Shortly after login, compile the popups people
     // open most, one at a time in the background. Nothing is shown or
     // created; the compiled code just waits in memory for the first click.
     property var warmed: []
@@ -92,11 +92,12 @@ PanelWindow {
         onTriggered: {
             if (next >= files.length) { stop(); return; }
             let c = Qt.createComponent(files[next], Component.Asynchronous);
+            console.info("sakura-timing warm " + Date.now() + " " + files[next]);
             masterWindow.warmed = masterWindow.warmed.concat([c]);
             next++;
         }
     }
-    Timer { interval: 15000; running: true; onTriggered: warmUp.start() }   // after the intro and login apps
+    Timer { interval: 9000; running: true; onTriggered: warmUp.start() }   // after the intro and login apps
 
     Component.onCompleted: {
         Qt.callLater(() => {
@@ -470,12 +471,14 @@ PanelWindow {
 	props["layoutWidth"] = t.w;
 	props["layoutHeight"] = t.h;
 
+        console.info("sakura-timing build-start " + Date.now() + " " + newWidget);
         if (immediate) {
             widgetStack.replace(t.comp, props, StackView.Immediate);
         } else {
             widgetStack.replace(t.comp, props);
         }
         
+        console.info("sakura-timing build-done " + Date.now() + " " + newWidget);
         // Ensure Main.qml respects the dynamic size of the newly loaded widget immediately
         let currentItem = widgetStack.currentItem;
         if (currentItem) {
@@ -507,6 +510,7 @@ PanelWindow {
         stdout: StdioCollector {
             onStreamFinished: {
                 let rawCmd = this.text.trim();
+                console.info("sakura-timing main-got-request " + Date.now() + " " + rawCmd.split(":").slice(0, 2).join(":"));
 
                 if (rawCmd !== "") {
                     let parts = rawCmd.split(":");

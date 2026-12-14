@@ -141,9 +141,9 @@ Scope {
             }
         }
     }
-    Timer { interval: 1000; repeat: true; running: root.wantMedia; triggeredOnStart: true; onTriggered: if (!mediaCmd.running) mediaCmd.running = true }
+    Timer { interval: root.media.status === "playing" ? 1000 : 3000; repeat: true; running: root.wantMedia; triggeredOnStart: true; onTriggered: if (!mediaCmd.running) mediaCmd.running = true }
     // smooth position between polls, so lyrics land on time
-    Timer { interval: 100; repeat: true; running: root.wantMedia && root.media.status === "playing"; onTriggered: root.pos = (root.media.position || 0) + (Date.now() - root.mediaAt) / 1000 }
+    Timer { interval: 250; repeat: true; running: root.wantMedia && root.media.status === "playing"; onTriggered: root.pos = (root.media.position || 0) + (Date.now() - root.mediaAt) / 1000 }
     Process {
         id: lyricsCmd
         stdout: StdioCollector { onStreamFinished: { try { root.lyrics = JSON.parse(this.text); } catch (e) { root.lyrics = { lines: [] }; } } }
