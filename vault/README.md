@@ -18,7 +18,8 @@ Keep notes short and true. When something changes, fix the note in the same comm
 - [Sakura CLI](sakura-cli.md): every `sakura` command and which ones need a rebuild.
 - [Settings app](settings-app.md): the pages of `SakuraSettings.qml`, its building blocks and the command queue.
 - [Appearance and styles](appearance.md): look keys, theme, styles, cursor, bar opacity, widget colors.
-- [Desktop widgets](widgets.md): the widget layer, edit mode, data sources.
+- [Desktop widgets](widgets.md): the widget layer, edit mode, data sources, right-click menus.
+- [Windows and the dock](windows.md): tiling vs free windows, minimize, mouse shortcuts, how the dock shows and hides.
 - [Security and secrets](security.md): where keys live and what must never be committed.
 - [Testing](testing.md): how to check a change before pushing (lint, shellcheck, nix eval, renders).
 - [Troubleshooting](troubleshooting.md): bugs we already hit and how they were fixed.

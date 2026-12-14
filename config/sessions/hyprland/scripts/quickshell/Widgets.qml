@@ -3,6 +3,12 @@
 // Layout: ~/.config/hypr/settings.json → "widgets" (written by `sakura widgets`).
 // Super + Shift + W toggles edit mode: drag to move, S/M/L to resize, gear for
 // options, × to remove, + Add widget, Done (or Esc).
+// Also draws every Sakura right-click menu: the desktop (right-click the
+// wallpaper), windows (Super + right-click, via `sakura window menu`) and the
+// dock. Others open one with: qs -p <this file> ipc call menu show '<json>'
+//   {x, y (screen coords), place: cursor|above|left|right, title,
+//    items: [{t, icon, run: [argv] or runs: [[argv], ...], danger}, {sep: true},
+//            {row, chips: [{t, on, run}]}]}
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -57,6 +63,46 @@ Scope {
         onExited: { settingsReader.running = false; settingsReader.running = true; running = false; running = true; }
     }
     function sakura(args) { Quickshell.execDetached(["sakura"].concat(args)); }
+
+    // ------------------------------------------------------------- right-click menus
+    property var menu: null
+    IpcHandler {
+        target: "menu"
+        function show(spec: string): void { try { root.openMenu(JSON.parse(spec)); } catch (e) {} }
+        function close(): void { root.menu = null; }
+    }
+    function openMenu(m) {
+        if (!m || !m.items || m.items.length === 0) return;
+        m = Object.assign({}, m);
+        let scr = Quickshell.screens.find(q => m.x >= q.x && m.x < q.x + q.width && m.y >= q.y && m.y < q.y + q.height) || Quickshell.screens[0];
+        if (!scr) return;
+        m.screen = scr.name; m.lx = m.x - scr.x; m.ly = m.y - scr.y;
+        menu = m;
+    }
+    function runItem(it) {
+        menu = null;
+        if (!it) return;
+        if (Array.isArray(it.run) && it.run.length) Quickshell.execDetached(it.run);
+        for (let r of (Array.isArray(it.runs) ? it.runs : [])) if (Array.isArray(r) && r.length) Quickshell.execDetached(r);
+    }
+    function desktopMenu(scr, lx, ly) {
+        let shown = cfg.enabled !== false;
+        openMenu({ x: scr.x + lx, y: scr.y + ly, place: "cursor", items: [
+            { t: "Change wallpaper", icon: "wall", run: ["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle wallpaper"] },
+            { t: "Edit widgets", icon: "widgets", run: ["sakura", "widgets", "edit", "on"] },
+            { t: shown ? "Hide widgets" : "Show widgets", icon: shown ? "eyeoff" : "eye", run: ["sakura", "widgets", "show", shown ? "off" : "on"] },
+            { sep: true },
+            { t: "Terminal", icon: "term", run: ["hyprctl", "dispatch", "exec", "kitty"] },
+            { t: "Files", icon: "files", run: ["hyprctl", "dispatch", "exec", "nautilus"] },
+            { sep: true },
+            { t: "Appearance", icon: "palette", run: ["sakura", "open", "appearance"] },
+            { t: "Settings", icon: "settings", run: ["sakura", "open"] }] });
+    }
+    readonly property var menuIcons: ({
+        min: 0xF05B0, max: 0xF05AF, float: 0xF0E57, close: 0xF05AD, new: 0xF0415, pin: 0xF0403, unpin: 0xF0404,
+        remove: 0xF01B4, wall: 0xF02E9, widgets: 0xF056E, eye: 0xF0208, eyeoff: 0xF0209, term: 0xF018D,
+        files: 0xF024B, palette: 0xF03D8, settings: 0xF0493, win: 0xF0614, restore: 0xF05B2 })
+    function menuIcon(k) { let c = menuIcons[k]; return c ? String.fromCodePoint(c) : ""; }
 
     // ------------------------------------------------------------- media + lyrics
     property var media: ({ status: "none" })
@@ -272,15 +318,21 @@ Scope {
                 // on the wallpaper, behind windows
                 PanelWindow {
                     screen: perScreen.modelData
-                    visible: root.cfg.enabled !== false && !root.editing && perScreen.mine.length > 0
+                    // always there (even with no widgets) so right-clicking the wallpaper works
+                    visible: !root.editing
                     WlrLayershell.namespace: "sakura-widgets"
                     WlrLayershell.layer: WlrLayer.Bottom
                     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
                     exclusionMode: ExclusionMode.Ignore
                     anchors { top: true; bottom: true; left: true; right: true }
                     color: "transparent"
+                    MouseArea {   // the empty desktop
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => root.desktopMenu(perScreen.modelData, mouse.x, mouse.y)
+                    }
                     Repeater {
-                        model: perScreen.mine
+                        model: root.cfg.enabled !== false ? perScreen.mine : []
                         delegate: Host {
                             required property var modelData
                             item: modelData
@@ -290,6 +342,181 @@ Scope {
                             opacity: perScreen.mediaHidden(modelData) ? 0 : 1
                             visible: opacity > 0
                             Behavior on opacity { NumberAnimation { duration: 400 } }
+                        }
+                    }
+                }
+
+                // right-click menu: over everything; a click anywhere else closes it
+                PanelWindow {
+                    id: menuWin
+                    screen: perScreen.modelData
+                    readonly property var m: root.menu && root.menu.screen === perScreen.modelData.name ? root.menu : null
+                    visible: m !== null
+                    WlrLayershell.namespace: "sakura-menu"
+                    WlrLayershell.layer: WlrLayer.Overlay
+                    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+                    exclusionMode: ExclusionMode.Ignore
+                    anchors { top: true; bottom: true; left: true; right: true }
+                    color: "transparent"
+                    readonly property real k: perScreen.sc
+                    function s(v) { return Math.round(v * k); }
+                    property int hi: -1
+                    onMChanged: hi = -1
+                    readonly property var rows: m ? m.items : []
+                    function step(d) {
+                        let n = rows.length; if (!n) return;
+                        let i = hi;
+                        for (let t = 0; t < n; t++) { i = (i + d + n) % n; if (!rows[i].sep && !rows[i].row) { hi = i; return; } }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.AllButtons
+                        onPressed: root.menu = null
+                    }
+                    Item {
+                        anchors.fill: parent
+                        focus: menuWin.visible
+                        Keys.onEscapePressed: root.menu = null
+                        Keys.onUpPressed: menuWin.step(-1)
+                        Keys.onDownPressed: menuWin.step(1)
+                        Keys.onReturnPressed: if (menuWin.hi >= 0) root.runItem(menuWin.rows[menuWin.hi])
+                    }
+
+                    Rectangle {
+                        id: mbox
+                        readonly property real px: menuWin.m ? menuWin.m.lx : 0
+                        readonly property real py: menuWin.m ? menuWin.m.ly : 0
+                        readonly property string place: menuWin.m ? (menuWin.m.place || "cursor") : "cursor"
+                        readonly property real pad: menuWin.s(6)
+                        width: menuWin.s(220)
+                        height: mcol.implicitHeight + pad * 2
+                        radius: menuWin.s(14)
+                        color: Qt.rgba(theme.crust.r, theme.crust.g, theme.crust.b, 0.97)
+                        border.width: 1
+                        border.color: Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.28)
+                        function clampX(v) { return Math.max(menuWin.s(6), Math.min(parent.width - width - menuWin.s(6), v)); }
+                        function clampY(v) { return Math.max(menuWin.s(6), Math.min(parent.height - height - menuWin.s(6), v)); }
+                        x: place === "above" ? clampX(px - width / 2)
+                         : place === "right" ? clampX(px + menuWin.s(12))
+                         : place === "left" ? clampX(px - width - menuWin.s(12))
+                         : (px + width + menuWin.s(4) > parent.width ? clampX(px - width) : clampX(px + menuWin.s(2)))
+                        y: place === "above" ? clampY(py - height - menuWin.s(12))
+                         : (place === "right" || place === "left") ? clampY(py - height / 2)
+                         : (py + height + menuWin.s(4) > parent.height ? clampY(py - height) : clampY(py + menuWin.s(2)))
+                        // pop in
+                        scale: menuWin.visible ? 1 : 0.94
+                        opacity: menuWin.visible ? 1 : 0
+                        transformOrigin: place === "above" ? Item.Bottom : Item.TopLeft
+                        Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 90 } }
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }   // clicks on the box don't close it
+
+                        Column {
+                            id: mcol
+                            x: mbox.pad; y: mbox.pad
+                            width: mbox.width - mbox.pad * 2
+                            spacing: menuWin.s(1)
+
+                            Text {
+                                visible: !!(menuWin.m && menuWin.m.title)
+                                width: parent.width
+                                leftPadding: menuWin.s(10); topPadding: menuWin.s(4); bottomPadding: menuWin.s(6)
+                                text: menuWin.m && menuWin.m.title ? menuWin.m.title : ""
+                                elide: Text.ElideRight
+                                font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(10); font.weight: Font.Black
+                                color: theme.overlay1
+                            }
+
+                            Repeater {
+                                model: menuWin.rows
+                                delegate: Item {
+                                    id: mi
+                                    required property var modelData
+                                    required property int index
+                                    width: mcol.width
+                                    height: modelData.sep ? menuWin.s(9) : (modelData.row ? menuWin.s(40) : menuWin.s(34))
+
+                                    Rectangle {   // divider
+                                        visible: !!mi.modelData.sep
+                                        anchors.centerIn: parent
+                                        width: parent.width - menuWin.s(16); height: 1
+                                        color: Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.1)
+                                    }
+
+                                    Rectangle {   // normal item
+                                        visible: !mi.modelData.sep && !mi.modelData.row
+                                        anchors.fill: parent
+                                        radius: menuWin.s(9)
+                                        readonly property bool lit: miMa.containsMouse || menuWin.hi === mi.index
+                                        readonly property color tint: mi.modelData.danger ? theme.red : theme.pink
+                                        color: lit ? Qt.rgba(tint.r, tint.g, tint.b, 0.18) : "transparent"
+                                        Row {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: menuWin.s(10)
+                                            spacing: menuWin.s(10)
+                                            Text {
+                                                width: menuWin.s(18)
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                horizontalAlignment: Text.AlignHCenter
+                                                text: root.menuIcon(mi.modelData.icon)
+                                                font.family: "Iosevka Nerd Font"; font.pixelSize: menuWin.s(15)
+                                                color: mi.modelData.danger ? theme.red : (mi.modelData.on ? theme.pink : theme.subtext0)
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: mcol.width - menuWin.s(48)
+                                                elide: Text.ElideRight
+                                                text: mi.modelData.t || ""
+                                                font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(12); font.weight: mi.modelData.on ? Font.Black : Font.Bold
+                                                color: mi.modelData.danger ? theme.red : (mi.modelData.dim ? theme.overlay1 : theme.text)
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: miMa
+                                            anchors.fill: parent
+                                            enabled: !mi.modelData.sep && !mi.modelData.row
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onEntered: menuWin.hi = mi.index
+                                            onClicked: root.runItem(mi.modelData)
+                                        }
+                                    }
+
+                                    Item {   // a row of small buttons (e.g. Move to: 1 2 3 4 5)
+                                        visible: !!mi.modelData.row
+                                        anchors.fill: parent
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: menuWin.s(10)
+                                            text: mi.modelData.row || ""
+                                            font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(11); font.weight: Font.Bold
+                                            color: theme.subtext0
+                                        }
+                                        Row {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.right: parent.right; anchors.rightMargin: menuWin.s(6)
+                                            spacing: menuWin.s(4)
+                                            Repeater {
+                                                model: mi.modelData.chips || []
+                                                delegate: Rectangle {
+                                                    id: chip
+                                                    required property var modelData
+                                                    width: menuWin.s(24); height: menuWin.s(24); radius: menuWin.s(7)
+                                                    color: chip.modelData.on ? theme.pink : (chMa.containsMouse ? Qt.rgba(theme.pink.r, theme.pink.g, theme.pink.b, 0.22) : Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.07))
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: chip.modelData.t
+                                                        font.family: "JetBrains Mono"; font.pixelSize: menuWin.s(11); font.weight: Font.Black
+                                                        color: chip.modelData.on ? theme.crust : theme.text
+                                                    }
+                                                    MouseArea { id: chMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.runItem(chip.modelData) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

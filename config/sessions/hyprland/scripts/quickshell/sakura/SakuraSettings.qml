@@ -299,7 +299,7 @@ Item {
           keys: "profile me name avatar picture photo lock screen github git email username" },
         { title: "Appearance", icon: iPalette, group: "LOOK",
           sub: "Styles, colors, windows, see-through, cursor and motion. Changes show instantly.",
-          keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed styles themes saved cursor dim see-through transparent widgets bar color picker border color" },
+          keys: "appearance look theme colors color accent wallpaper style scale size gaps border rounding corners blur transparency opacity shadow animations speed styles themes saved cursor dim see-through transparent widgets bar color picker border color window style tiling floating free resize minimize like windows" },
         { title: "Bar & Dock", icon: iBar,    group: "LOOK",
           sub: "Your bar's colors and position, the dock, and what shows in them. Changes show instantly.",
           keys: "bar topbar top bottom panel position color colour main accent secondary picker opacity transparency clock time 24 hour seconds workspaces media music vpn crypto ticker modules dock taskbar apps most used running open hover pinned launcher" },
@@ -890,11 +890,21 @@ Item {
     readonly property var lookTabs: [
         { label: "Styles", icon: iPalette, hint: "Switch your whole desktop in one click: colors, bar, dock, widgets, windows and cursor. Save your own setup as a style too." },
         { label: "Colors", icon: iDrop, hint: "Pick colors for everything. \"Use theme\" puts a color back to match your wallpaper." },
-        { label: "Windows", icon: iWindow, hint: "How windows sit on your screen." },
+        { label: "Windows", icon: iWindow, hint: "How windows open, resize and sit on your screen." },
         { label: "See-through", icon: iBlur, hint: "How see-through the bar, widgets and windows are." },
         { label: "Cursor", icon: iMouse, hint: "Your mouse pointer." },
         { label: "Motion", icon: iMotion, hint: "Animations and the Sakura intro." }]
     property var widgetLook: ({})
+    property string windowStyle: "tiling"
+    Cmd { id: winStyleCmd }
+    function refreshWindowStyle() { winStyleCmd.go(["sakura", "window", "style", "get"], (c, out) => { if (c === 0 && out.trim()) windowStyle = out.trim(); }); }
+    function setWindowStyle(v) {
+        windowStyle = v;
+        enqueue(["sakura", "window", "style", v], (code, out, err) => {
+            if (code !== 0) { toast((err || out).trim().replace(/^sakura: /, ""), true); refreshWindowStyle(); }
+            else toast(v === "free" ? "Free windows on: drag any edge to resize" : "Tiling on: windows arrange themselves");
+        });
+    }
     readonly property var widgetBgOptions: [{ key: "0", label: "None" }, { key: "30", label: "Light" }, { key: "55", label: "Glass" }, { key: "80", label: "Dark" }, { key: "95", label: "Solid" }]
     Cmd { id: widgetLookCmd }
     function refreshWidgetLook() { widgetLookCmd.go(["sakura", "widgets", "get"], (c, out) => { try { widgetLook = JSON.parse(out).look || {}; } catch (e) {} }); }
@@ -1149,7 +1159,7 @@ Item {
     }
     onTabChanged: {
         activeMode = pageKeys[tab];
-        if (tab === pLook) { refreshLook(); refreshUi(); refreshStyles(); refreshCursor(); refreshWidgetLook(); }
+        if (tab === pLook) { refreshLook(); refreshUi(); refreshStyles(); refreshCursor(); refreshWidgetLook(); refreshWindowStyle(); }
         if (tab === pBar) { refreshUi(); refreshMarkets(); }
         if (tab === pMarkets) { refreshMarkets(); refreshUi(); }
         if (tab === pSystem) { refreshLog(); refreshGens(); refreshDisk(); }
@@ -2791,6 +2801,60 @@ Item {
 
                                 // ---------------- WINDOWS ----------------
                                 LookPage {
+                                    Card {
+                                        Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                        Layout.columnSpan: 2
+                                        title: "Window style"
+                                        icon: window.iWindow
+                                        tint: window.pink
+                                        subtitle: "How windows open and resize. Switches right away, open windows too."
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: window.s(10)
+                                            Repeater {
+                                                model: [
+                                                    { key: "tiling", t: "Tiling", d: "Windows fill the screen and share it side by side. Sakura sizes them for you." },
+                                                    { key: "free", t: "Free (like Windows)", d: "Windows float. Drag any edge to resize, they snap to edges. Super + double-click to maximize." }]
+                                                delegate: Rectangle {
+                                                    id: wsTile
+                                                    required property var modelData
+                                                    readonly property bool sel: window.windowStyle === modelData.key
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: window.s(128)
+                                                    radius: window.s(14)
+                                                    color: sel ? window.alpha(window.pink, 0.14) : (wsMa.containsMouse ? window.alpha(window.surface0, 0.8) : window.alpha(window.surface0, 0.45))
+                                                    border.width: sel ? 2 : 1
+                                                    border.color: sel ? window.pink : window.alpha(window.text, 0.06)
+                                                    RowLayout {
+                                                        anchors.fill: parent; anchors.margins: window.s(12)
+                                                        spacing: window.s(12)
+                                                        Rectangle {   // little picture of the layout
+                                                            Layout.preferredWidth: window.s(96); Layout.preferredHeight: window.s(68)
+                                                            radius: window.s(8)
+                                                            color: window.alpha(window.crust, 0.7)
+                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(5); y: window.s(5); width: window.s(42); height: window.s(58); radius: window.s(4); color: window.alpha(window.pink, 0.55) }
+                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(5); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
+                                                            Rectangle { visible: wsTile.modelData.key === "tiling"; x: window.s(50); y: window.s(36); width: window.s(41); height: window.s(27); radius: window.s(4); color: window.alpha(window.blue, 0.5) }
+                                                            Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(8); y: window.s(10); width: window.s(52); height: window.s(36); radius: window.s(4); color: window.alpha(window.mauve, 0.5) }
+                                                            Rectangle { visible: wsTile.modelData.key === "free"; x: window.s(34); y: window.s(24); width: window.s(54); height: window.s(38); radius: window.s(4); color: window.alpha(window.pink, 0.6); border.width: 1; border.color: window.pink }
+                                                        }
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: window.s(4)
+                                                            Text { text: (wsTile.sel ? "✓ " : "") + wsTile.modelData.t; font.family: "JetBrains Mono"; font.pixelSize: window.s(13); font.weight: Font.Black; color: window.text }
+                                                            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: wsTile.modelData.d; font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.subtext0 }
+                                                        }
+                                                    }
+                                                    MouseArea { id: wsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (!wsTile.sel) window.setWindowStyle(wsTile.modelData.key) }
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            text: "Both styles: Super + H minimizes (click the app in the dock to bring it back). Super + right-click a window for its menu."
+                                            font.family: "JetBrains Mono"; font.pixelSize: window.s(10); color: window.overlay1
+                                        }
+                                    }
                                     Card {
                                         Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                                         title: "Spacing & shape"

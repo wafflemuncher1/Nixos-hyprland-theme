@@ -47,7 +47,7 @@ Hyprland sources the small files the CLI writes: `~/.config/hypr/sakura-look.con
 - `TopBar`
 - `Floating`
 - `Dock`
-- `Widgets`
+- `Widgets` (also draws all right-click menus)
 
 `qs_manager.sh` is the watchdog that restarts Dock and Widgets if they die, and opens or closes popups (`qs_manager.sh toggle <name>`).
 

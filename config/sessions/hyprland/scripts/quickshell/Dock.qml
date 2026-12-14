@@ -1,9 +1,12 @@
 //@ pragma UseQApplication
 // Sakura dock: your most-used apps plus whatever is open.
-//   click        → open it, or jump to its window (click again to cycle windows)
+//   click        → open it, jump to it, or minimize it if it's already in front
+//                  (several windows: click again to go to the next one)
 //   middle click → open another window
-//   right click  → new window / close / pin / unpin / remove from dock
+//   right click  → menu (drawn by Widgets.qml): its windows, new window,
+//                  minimize / restore, pin, close
 //   More         → Sakura Search
+// Minimized windows (Super + H) sit on "special:minimized"; their dots are hollow.
 // Settings live in ~/.config/hypr/settings.json → "dock" (Sakura → Bar & Dock)
 // and are picked up live. In "hover" mode it hides until the mouse touches the
 // screen edge.
@@ -69,7 +72,7 @@ Variants {
             readonly property int pad: s(7)
             readonly property int thick: cell + pad * 2      // the dock's own thickness
             readonly property int gap: s(8)                  // space between dock and screen edge
-            readonly property int room: s(200)               // transparent space for tooltips/menu
+            readonly property int room: s(56)                // transparent space for the tooltip
             readonly property int strip: 3
 
             WlrLayershell.namespace: "sakura-dock"
@@ -91,17 +94,25 @@ Variants {
 
             // only these parts take the mouse; the rest is see-through
             mask: Region {
-                item: dock.shown ? hitArea : edgeStrip
-                Region { item: menu.visible ? menu : edgeStrip }
+                item: edgeStrip
+                Region { item: dock.shown ? hitArea : edgeStrip }
             }
 
             // ---------------------------------------------------------- show / hide
-            property bool menuOpen: false
-            readonly property bool hovering: hitHover.hovered || stripMa.containsMouse
-            readonly property bool shown: always || hovering || hideDelay.running || menuOpen
+            // The edge strip only *starts* showing the dock; after that a fixed
+            // area where the dock will be keeps it up (it doesn't move with the
+            // slide animation, which is what made it pop up and vanish before).
+            // A grace period covers the moment before the mouse moves again.
+            property bool edgeHot: false            // mouse on the edge strip (and nothing is fullscreen)
+            property bool fullscreenApp: false      // a video/game is fullscreen: stay out of the way
+            readonly property bool hovering: hitHover.hovered || edgeHot
+            readonly property bool shown: (always && !fullscreenApp) || hovering || hideDelay.running || grace.running
             onHoveringChanged: if (!hovering) hideDelay.restart()
             onShownChanged: if (shown) { poll(); usageCmd.running = true; }
-            Timer { id: hideDelay; interval: 550 }
+            Timer { id: hideDelay; interval: 600 }
+            Timer { id: grace; interval: 1400 }
+            property bool edgeCheck: false
+            function edgeTouched() { edgeCheck = true; poll(); }
 
             // slide distance: 0 = out, 1 = tucked away past the edge
             property real tuck: shown ? 0 : 1
@@ -138,7 +149,9 @@ Variants {
                 // group open windows by app
                 let groups = {};
                 for (let w of clients) {
-                    if (!w.mapped || w.hidden || !w.workspace || w.workspace.id < 1 || !w.class) continue;
+                    if (!w.mapped || w.hidden || !w.workspace || !w.class) continue;
+                    w.minimized = w.workspace.name === dock.minWs;
+                    if (w.workspace.id < 1 && !w.minimized) continue;
                     let a = appForClass(w.class);
                     let key = a ? a.id : "class:" + w.class;
                     if (!groups[key]) groups[key] = { app: a || { id: key, name: w.class, icon: String(w.class).toLowerCase(), cmd: "" }, wins: [] };
@@ -171,6 +184,7 @@ Variants {
             }
 
             function poll() { clientsCmd.running = false; clientsCmd.running = true; }
+            readonly property string minWs: "special:minimized"
 
             Process {
                 id: appsCmd
@@ -194,14 +208,21 @@ Variants {
                 stdout: StdioCollector {
                     onStreamFinished: {
                         let txt = this.text;
-                        if (txt === dock.lastClients) return;
-                        dock.lastClients = txt;
-                        try { dock.clients = JSON.parse(txt); dock.rebuild(); } catch (e) {}
+                        if (txt !== dock.lastClients) {
+                            dock.lastClients = txt;
+                            try { dock.clients = JSON.parse(txt); dock.rebuild(); } catch (e) {}
+                        }
+                        let front = dock.clients.find(w => w.focusHistoryID === 0);
+                        dock.fullscreenApp = !!front && (front.fullscreen === true || Number(front.fullscreen) > 0) && front.workspace && front.workspace.id > 0;
+                        if (dock.edgeCheck) {
+                            dock.edgeCheck = false;
+                            if (stripMa.containsMouse && !dock.fullscreenApp) { dock.edgeHot = true; grace.restart(); }
+                        }
                     }
                 }
             }
             property string lastClients: ""
-            Timer { interval: 1200; repeat: true; running: dock.enabledSetting && dock.shown; onTriggered: dock.poll() }
+            Timer { interval: 900; repeat: true; running: dock.enabledSetting && (dock.shown || dock.always); onTriggered: dock.poll() }
 
             Process {
                 id: settingsReader
@@ -245,15 +266,54 @@ Variants {
             }
             function activate(it) {
                 if (!it.wins.length) { launch(it.app); return; }
-                let i = it.wins.findIndex(w => w.focusHistoryID === 0);
-                // already in front: go to its next window (if it has more than one)
-                let target = i >= 0 ? it.wins[(i + 1) % it.wins.length] : it.wins[0];
-                Quickshell.execDetached(["hyprctl", "dispatch", "focuswindow", "address:" + target.address]);
+                let open = it.wins.filter(w => !w.minimized);
+                let mins = it.wins.filter(w => w.minimized);
+                if (!open.length) {   // all minimized: bring the last one back
+                    Quickshell.execDetached(["sakura", "window", "restore", mins[0].address]);
+                } else {
+                    let i = open.findIndex(w => w.focusHistoryID === 0);
+                    if (i >= 0 && open.length === 1) Quickshell.execDetached(["sakura", "window", "minimize", open[0].address]);   // in front: minimize (like Windows)
+                    else {
+                        let target = i >= 0 ? open[(i + 1) % open.length] : open[0];   // several: next one
+                        Quickshell.execDetached(["hyprctl", "dispatch", "focuswindow", "address:" + target.address]);
+                    }
+                }
                 pollSoon.restart();
             }
-            function closeAll(it) {
-                for (let w of it.wins) Quickshell.execDetached(["hyprctl", "dispatch", "closewindow", "address:" + w.address]);
-                pollSoon.restart();
+            // right-click: the menu is drawn by Widgets.qml (so it closes when you click anywhere else)
+            function openMenu(slotItem) {
+                let it = slotItem.modelData, a = it.app;
+                let real = !String(a.id).startsWith("class:");
+                let pinned = dock.pinMap[a.id] !== undefined;
+                let items = [];
+                for (let w of it.wins.slice(0, 6)) items.push({
+                    t: (w.title || a.name) + (w.minimized ? "  (minimized)" : ""), icon: w.minimized ? "restore" : "win",
+                    on: w.focusHistoryID === 0 && !w.minimized, dim: w.minimized,
+                    run: w.minimized ? ["sakura", "window", "restore", w.address] : ["hyprctl", "dispatch", "focuswindow", "address:" + w.address] });
+                if (items.length) items.push({ sep: true });
+                if (a.cmd) items.push({ t: it.wins.length ? "New window" : "Open", icon: "new", runs: [["hyprctl", "dispatch", "exec", "--", a.cmd]].concat(real ? [["sakura", "dock", "used", a.id]] : []) });
+                let open = it.wins.filter(w => !w.minimized), mins = it.wins.filter(w => w.minimized);
+                if (open.length) items.push({ t: open.length > 1 ? "Minimize all" : "Minimize", icon: "min", runs: open.map(w => ["sakura", "window", "minimize", w.address]) });
+                if (mins.length) items.push({ t: mins.length > 1 ? "Restore all" : "Restore", icon: "restore", runs: mins.map(w => ["sakura", "window", "restore", w.address]) });
+                if (real && !pinned) items.push({ t: "Pin to dock", icon: "pin", run: ["sakura", "dock", "pin", a.id] });
+                if (pinned) items.push({ t: "Unpin", icon: "unpin", run: ["sakura", "dock", "unpin", dock.pinMap[a.id]] });
+                if (real && !pinned && (dock.usage[a.id] || 0) > 0) items.push({ t: "Remove from dock", icon: "remove", run: ["sakura", "dock", "forget", a.id] });
+                if (it.wins.length) {
+                    items.push({ sep: true });
+                    items.push({ t: it.wins.length > 1 ? "Close all " + it.wins.length + " windows" : "Close", icon: "close", danger: true, run: ["sakura", "window", "close"].concat(it.wins.map(w => w.address)) });
+                }
+                // where the icon is, in screen coordinates
+                let p = slotItem.mapToItem(null, slotItem.width / 2, slotItem.height / 2);
+                let scr = dock.screen;
+                let gx = scr.x + (dock.side === "right" ? scr.width - dock.width : 0) + p.x;
+                let gy = scr.y + (dock.side === "bottom" ? scr.height - dock.height : 0) + p.y;
+                let off = dock.thick / 2 + dock.s(4);
+                let spec = { title: a.name, items: items,
+                    place: dock.side === "bottom" ? "above" : (dock.side === "left" ? "right" : "left"),
+                    x: dock.side === "bottom" ? gx : (dock.side === "left" ? gx + off : gx - off),
+                    y: dock.side === "bottom" ? gy - off : gy };
+                Quickshell.execDetached(["qs", "-p", Quickshell.env("HOME") + "/.config/hypr/scripts/quickshell/Widgets.qml", "ipc", "call", "menu", "show", JSON.stringify(spec)]);
+                grace.restart();
             }
             Timer { id: pollSoon; interval: 250; onTriggered: dock.poll() }
 
@@ -264,16 +324,23 @@ Variants {
                 y: dock.side === "bottom" ? parent.height - dock.strip : 0
                 width: dock.vertical ? dock.strip : parent.width
                 height: dock.vertical ? parent.height : dock.strip
-                MouseArea { id: stripMa; anchors.fill: parent; hoverEnabled: true; enabled: !dock.always }
+                MouseArea {
+                    id: stripMa; anchors.fill: parent; hoverEnabled: true
+                    enabled: !dock.always || dock.fullscreenApp
+                    onContainsMouseChanged: if (containsMouse) dock.edgeTouched(); else dock.edgeHot = false
+                }
             }
 
-            // the dock plus the gap to the edge, so moving toward the edge doesn't hide it
+            // where the dock sits when it's out, plus the gap to the edge and a
+            // little margin. Fixed: it doesn't follow the slide animation.
             Item {
                 id: hitArea
-                x: dock.side === "left" ? 0 : (dock.side === "right" ? box.x : box.x)
-                y: dock.side === "bottom" ? box.y : box.y
-                width: dock.side === "left" ? box.x + box.width : (dock.side === "right" ? parent.width - box.x : box.width)
-                height: dock.side === "bottom" ? parent.height - box.y : box.height
+                readonly property int m: dock.s(10)
+                readonly property int reach: dock.thick + dock.gap + m
+                x: dock.side === "bottom" ? (parent.width - box.width) / 2 - m : (dock.side === "left" ? 0 : parent.width - reach)
+                y: dock.side === "bottom" ? parent.height - reach : (parent.height - box.height) / 2 - m
+                width: dock.side === "bottom" ? box.width + m * 2 : reach
+                height: dock.side === "bottom" ? reach : box.height + m * 2
                 HoverHandler { id: hitHover }
             }
 
@@ -313,7 +380,8 @@ Variants {
                             readonly property bool isSep: modelData.kind === "sep"
                             readonly property bool isMore: modelData.kind === "more"
                             readonly property bool running: !isSep && !isMore && modelData.wins.length > 0
-                            readonly property bool focused: running && modelData.wins.some(w => w.focusHistoryID === 0)
+                            readonly property bool focused: running && modelData.wins.some(w => w.focusHistoryID === 0 && !w.minimized)
+                            readonly property bool allMin: running && modelData.wins.every(w => w.minimized)
                             width: isSep ? (dock.vertical ? dock.cell : dock.s(9)) : dock.cell
                             height: isSep ? (dock.vertical ? dock.s(9) : dock.cell) : dock.cell
 
@@ -406,7 +474,9 @@ Variants {
                                         width: dock.vertical ? dock.s(4) : len
                                         height: dock.vertical ? len : dock.s(4)
                                         radius: dock.s(2)
-                                        color: slot.focused ? dock.accent : dock.alpha(dock.fg, 0.7)
+                                        color: slot.focused ? dock.accent : (slot.allMin ? "transparent" : dock.alpha(dock.fg, 0.7))
+                                        border.width: slot.allMin ? 1 : 0
+                                        border.color: dock.alpha(dock.fg, 0.7)
                                     }
                                 }
                             }
@@ -418,13 +488,13 @@ Variants {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                                onContainsMouseChanged: if (containsMouse && !dock.menuOpen) { tip.text = slot.isMore ? "All apps" : slot.modelData.app.name; tip.target = slot; } else if (tip.target === slot) tip.target = null
+                                onContainsMouseChanged: if (containsMouse) { tip.text = slot.isMore ? "All apps" : slot.modelData.app.name; tip.target = slot; } else if (tip.target === slot) tip.target = null
                                 onClicked: mouse => {
                                     if (slot.isMore) {
                                         Quickshell.execDetached(["bash", "-c", "~/.config/hypr/scripts/qs_manager.sh toggle search"]);
                                         return;
                                     }
-                                    if (mouse.button === Qt.RightButton) { tip.target = null; menu.openFor(slot); return; }
+                                    if (mouse.button === Qt.RightButton) { tip.target = null; dock.openMenu(slot); return; }
                                     if (mouse.button === Qt.MiddleButton || !slot.running) { if (slot.modelData.app.cmd) { bounce.restart(); dock.launch(slot.modelData.app); } return; }
                                     dock.activate(slot.modelData);
                                 }
@@ -448,79 +518,6 @@ Variants {
                    : dock.side === "left" ? box.x + box.width + dock.s(8) : box.x - width - dock.s(8)
                 y: !target ? 0 : dock.side === "bottom" ? box.y - height - dock.s(8) : at.y + target.height / 2 - height / 2
                 Text { id: tipT; anchors.centerIn: parent; font.family: "JetBrains Mono"; font.pixelSize: dock.s(11); font.weight: Font.Bold; color: theme.text }
-            }
-
-            // ---------------------------------------------------------- right-click menu
-            Rectangle {
-                id: menu
-                property var it: null
-                property point at: Qt.point(0, 0)
-                visible: dock.menuOpen
-                function openFor(slotItem) {
-                    it = slotItem.modelData;
-                    at = slotItem.mapToItem(box.parent, slotItem.width / 2, slotItem.height / 2);
-                    dock.menuOpen = true;
-                }
-                width: dock.s(190)
-                height: menuCol.implicitHeight + dock.s(12)
-                radius: dock.s(12)
-                color: dock.alpha(theme.crust, 0.97)
-                border.width: 1; border.color: dock.alpha(dock.accent, 0.3)
-                x: dock.side === "bottom" ? Math.max(dock.s(6), Math.min(dock.width - width - dock.s(6), at.x - width / 2))
-                   : dock.side === "left" ? box.x + box.width + dock.s(8) : box.x - width - dock.s(8)
-                y: dock.side === "bottom" ? box.y - height - dock.s(8)
-                   : Math.max(dock.s(6), Math.min(dock.height - height - dock.s(6), at.y - height / 2))
-                HoverHandler { id: menuHover; onHoveredChanged: if (!hovered) menuClose.restart(); else menuClose.stop() }
-                Timer { id: menuClose; interval: 900; onTriggered: if (!menuHover.hovered) dock.menuOpen = false }
-                onVisibleChanged: if (visible) menuClose.restart()
-
-                Column {
-                    id: menuCol
-                    anchors.centerIn: parent
-                    width: parent.width - dock.s(12)
-                    Repeater {
-                        id: menuRep
-                        model: !menu.it ? [] : [
-                            { k: "new", t: "New window", show: !!menu.it.app.cmd },
-                            { k: "close", t: menu.it.wins.length > 1 ? "Close " + menu.it.wins.length + " windows" : "Close window", show: menu.it.wins.length > 0 },
-                            { k: "pin", t: "Pin to dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinMap[menu.it.app.id] === undefined },
-                            { k: "unpin", t: "Unpin", show: dock.pinMap[menu.it.app.id] !== undefined },
-                            { k: "forget", t: "Remove from dock", show: !String(menu.it.app.id).startsWith("class:") && dock.pinMap[menu.it.app.id] === undefined && (dock.usage[menu.it.app.id] || 0) > 0 }
-                        ].filter(o => o.show)
-                        delegate: Rectangle {
-                            id: mrow
-                            required property int index
-                            readonly property var modelData: menuRep.model[index] || ({ k: "", t: "" })
-                            width: menuCol.width; height: dock.s(32); radius: dock.s(8)
-                            color: rowMa.containsMouse ? dock.alpha(dock.accent, 0.2) : "transparent"
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter; x: dock.s(10)
-                                text: mrow.modelData.t
-                                font.family: "JetBrains Mono"; font.pixelSize: dock.s(11); font.weight: Font.Bold
-                                color: mrow.modelData.k === "close" ? theme.red : theme.text
-                            }
-                            MouseArea {
-                                id: rowMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    let it = menu.it;
-                                    dock.menuOpen = false;
-                                    if (mrow.modelData.k === "new") dock.launch(it.app);
-                                    else if (mrow.modelData.k === "close") dock.closeAll(it);
-                                    else if (mrow.modelData.k === "pin" || mrow.modelData.k === "unpin") {
-                                        let key = mrow.modelData.k === "pin" ? it.app.id : dock.pinMap[it.app.id];
-                                        Quickshell.execDetached(["sakura", "dock", mrow.modelData.k, key]);
-                                        dock.pinned = mrow.modelData.k === "pin" ? dock.pinned.concat([key]) : dock.pinned.filter(x => x !== key);
-                                        dock.rebuild();
-                                    }
-                                    else if (mrow.modelData.k === "forget") {
-                                        Quickshell.execDetached(["sakura", "dock", "forget", it.app.id]);
-                                        let u = Object.assign({}, dock.usage); delete u[it.app.id]; dock.usage = u; dock.rebuild();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

@@ -25,8 +25,18 @@ Data comes from the CLI:
 - `sakura stats`: CPU, RAM, temperature, battery, disk.
 - `sakura notes`: note and to-dos.
 
+## Right-click menus (also drawn here)
+
+`Widgets.qml` hosts every Sakura right-click menu, so they all look the same and close when you click anywhere else:
+
+- **Desktop:** the widgets window is always up (even with no widgets) and catches right-clicks on the wallpaper.
+- **Windows:** Super + right-click (a click, not a drag) runs `sakura window menu`, which finds the window under the mouse and sends the menu over IPC.
+- **Dock:** right-clicking an icon sends its menu over IPC.
+
+Open one yourself with `qs -p ~/.config/hypr/scripts/quickshell/Widgets.qml ipc call menu show '<json>'`. Spec: `{x, y` (screen coords)`, place: cursor|above|left|right, title, items: [{t, icon, run: [argv] or runs: [[argv]...], danger, on, dim}, {sep: true}, {row, chips: [{t, on, run}]}]}`. Icon names are in `menuIcons`. Up/Down/Enter/Esc work.
+
 ## Edit mode
 
 Super+Shift+W (`sakura widgets edit toggle`). Drag to move, S/M/L size, gear for options and colors, × to remove, bottom toolbar to add.
 
-Related: [Appearance and styles](appearance.md), [Sakura CLI](sakura-cli.md)
+Related: [Appearance and styles](appearance.md), [Sakura CLI](sakura-cli.md), [Windows and the dock](windows.md)

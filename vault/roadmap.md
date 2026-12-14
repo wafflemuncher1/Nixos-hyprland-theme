@@ -19,6 +19,7 @@ tags: [sakura, roadmap]
 - Desktop widgets: clock, now playing, synced lyrics, weather, calendar, stats, notes, with per-widget and global colors.
 - Appearance redesign: tabs, color pickers, see-through controls, styles affect widgets.
 - This vault.
+- Right-click menus (desktop, windows, dock), Super + H minimize, free window style, dock fixes.
 
 ## Parked (not started)
 

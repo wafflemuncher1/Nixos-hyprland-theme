@@ -552,7 +552,9 @@ keys_builtin_json() {
         }' "$f" | jq -Rsc "$KEYS_JQ_DEFS"'
         [ split("\n")[] | select(length > 0) | split("\t")
           | {type: .[0], mods: (.[1] | normmods), key: .[2], dispatcher: .[3], arg: .[4], group: .[5]}
-          | . + {id: ((.mods) + "+" + (.key | ascii_upcase))} | . + {label: bindlabel, keyLabel: (.key | keylabel)} ]'
+          | . + {id: ((.mods) + "+" + (.key | ascii_upcase) + (if .type == "bindc" then "+CLICK" else "" end))}
+          | . + {label: bindlabel, keyLabel: (.key | keylabel)}
+          | if .type == "bindm" then .keyLabel |= sub(" click$"; " drag") else . end ]'
 }
 
 KEYS_JQ_DEFS='
@@ -592,6 +594,9 @@ def bindlabel:
     elif ($a | test("sakura game")) then "Gaming Mode on/off"
     elif ($a | test("wofi|rofi")) then "App launcher"
     elif ($a | test("killactive")) then "Close window"
+    elif ($a | test("sakura window minimize")) then "Minimize window"
+    elif ($a | test("sakura window menu")) then "Window menu"
+    elif ($a | test("sakura window click")) then "Double-click to maximize"
     else "Open " + ($a | split(" ")[0] | split("/")[-1]) end
   elif .dispatcher == "killactive" then "Close window"
   elif .dispatcher == "togglefloating" then "Float / tile window"
@@ -2345,6 +2350,132 @@ cmd_timezone() {
     esac
 }
 
+# ---- windows: minimize, restore, maximize, right-click menu, window style ---
+# Minimized windows live on the hidden workspace "special:minimized"; the dock
+# shows them and a click brings them back. Menus are drawn by Widgets.qml.
+WINDOWS_CONF="$HOME/.config/hypr/sakura-windows.conf"
+MENU_QML="$HOME/.config/hypr/scripts/quickshell/Widgets.qml"
+MIN_WS="special:minimized"
+
+hypr_on() { command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
+valid_addr() { [[ "$1" =~ ^0x[0-9a-fA-F]{1,16}$ ]]; }
+
+# the window under the mouse (topmost by focus order), as JSON
+window_under_cursor() {
+    local cur
+    cur=$(hyprctl cursorpos -j 2>/dev/null) || return 1
+    hyprctl clients -j 2>/dev/null | jq -c --argjson c "$cur" --argjson m "$(hyprctl monitors -j 2>/dev/null || echo '[]')" '
+        ([$m[] | .activeWorkspace.id, .specialWorkspace.id] | map(select(. != 0))) as $shown
+        | [ .[] | select(.mapped and (.hidden | not))
+                | select(.workspace.id as $w | $shown | index($w))
+                | select(.at[0] <= $c.x and $c.x < .at[0] + .size[0] and .at[1] <= $c.y and $c.y < .at[1] + .size[1]) ]
+        | sort_by(.focusHistoryID) | first // empty'
+}
+
+menu_show() {
+    local bin; bin=$(command -v qs || command -v quickshell) || die "Quickshell isn't installed"
+    "$bin" -p "$MENU_QML" ipc call menu show "$1" >/dev/null 2>&1 || die "the menu isn't running (try: pkill quickshell)"
+}
+
+windows_write_conf() {
+    mkdir -p "$(dirname "$WINDOWS_CONF")"
+    if [ "$(jq -r '.ui.windows // "tiling"' "$JSON")" = free ]; then
+        cat > "$WINDOWS_CONF.tmp" <<'EOF'
+# Made by Sakura settings (Appearance > Windows > Window style). Change it there.
+# Free windows: apps open floating, drag any edge to resize, they snap to edges.
+windowrule = float on, match:class .*
+general {
+    resize_on_border = true
+    extend_border_grab_area = 12
+    hover_icon_on_border = true
+    snap {
+        enabled = true
+        window_gap = 12
+        monitor_gap = 12
+    }
+}
+EOF
+    else
+        echo "# Made by Sakura settings (Appearance > Windows > Window style). Tiling: nothing to add." > "$WINDOWS_CONF.tmp"
+    fi
+    mv "$WINDOWS_CONF.tmp" "$WINDOWS_CONF"
+}
+
+cmd_window() {
+    local sub="${1:-}"; shift || true
+    case "$sub" in
+        minimize|min)
+            if [ -n "${1:-}" ]; then valid_addr "$1" || die "bad window"; hypr_on && hyprctl dispatch movetoworkspacesilent "$MIN_WS,address:$1" >/dev/null
+            else hypr_on && hyprctl dispatch movetoworkspacesilent "$MIN_WS" >/dev/null; fi ;;
+        restore)
+            valid_addr "${1:-}" || die "usage: sakura window restore <address>"
+            hypr_on || return 0
+            local ws; ws=$(hyprctl activeworkspace -j | jq -r '.id')
+            hyprctl --batch "dispatch movetoworkspace $ws,address:$1 ; dispatch focuswindow address:$1" >/dev/null ;;
+        maximize|max)
+            hypr_on || return 0
+            if [ -n "${1:-}" ]; then valid_addr "$1" || die "bad window"; hyprctl --batch "dispatch focuswindow address:$1 ; dispatch fullscreen 1" >/dev/null
+            else hyprctl dispatch fullscreen 1 >/dev/null; fi ;;
+        close)
+            [ $# -ge 1 ] || die "usage: sakura window close <address>..."
+            local a b=""; for a in "$@"; do valid_addr "$a" || die "bad window"; b+="dispatch closewindow address:$a ; "; done
+            hypr_on && hyprctl --batch "$b" >/dev/null ;;
+        click)   # bound to Super + left click: a quick second click maximizes
+            hypr_on || return 0
+            local w addr now last="" laddr="" f="$RUN_DIR/lastclick"
+            w=$(window_under_cursor) || return 0; [ -n "$w" ] || return 0
+            addr=$(jq -r .address <<<"$w"); now=$(date +%s%3N)
+            mkdir -p "$RUN_DIR"; [ -f "$f" ] && read -r last laddr < "$f"
+            if [ "$laddr" = "$addr" ] && [ -n "$last" ] && [ $((now - last)) -lt 450 ]; then
+                rm -f "$f"; cmd_window maximize "$addr"
+            else echo "$now $addr" > "$f"; fi ;;
+        menu)    # bound to Super + right click
+            hypr_on || return 0
+            local w cur
+            w=$(window_under_cursor) || return 0; [ -n "$w" ] || return 0
+            cur=$(hyprctl cursorpos -j)
+            menu_show "$(jq -nc --argjson w "$w" --argjson c "$cur" '
+                ("address:" + $w.address) as $a |
+                { x: $c.x, y: $c.y, place: "cursor",
+                  title: (($w.title // $w.class // "Window") | if length > 34 then .[0:33] + "…" else . end),
+                  items: [
+                    {t: "Minimize", icon: "min", run: ["sakura", "window", "minimize", $w.address]},
+                    {t: (if (($w.fullscreen // 0) | if type == "boolean" then . else . > 0 end) then "Restore size" else "Maximize" end),
+                     icon: "max", run: ["sakura", "window", "maximize", $w.address]},
+                    {t: (if $w.floating then "Snap into place" else "Float" end), icon: "float",
+                     run: ["hyprctl", "dispatch", "togglefloating", $a]},
+                    {row: "Move to", chips: [range(1; 6) as $n |
+                        {t: ($n | tostring), on: ($w.workspace.id == $n),
+                         run: ["hyprctl", "dispatch", "movetoworkspacesilent", "\($n),\($a)"]}]},
+                    {sep: true},
+                    {t: "Close", icon: "close", danger: true, run: ["hyprctl", "dispatch", "closewindow", $a]}
+                  ] }')" ;;
+        style|mode)
+            case "${1:-get}" in
+                get) jq -r '.ui.windows // "tiling"' "$JSON" ;;
+                tiling|free)
+                    need_dir
+                    json_edit --arg m "$1" '.ui.windows = $m'
+                    windows_write_conf
+                    if hypr_on; then
+                        hyprctl reload >/dev/null 2>&1
+                        # switch the windows that are already open too
+                        local b
+                        b=$(hyprctl clients -j | jq -r --arg m "$1" '
+                            [ .[] | select(.mapped and .workspace.id > 0)
+                                  | select(.class != "sakura-terminal" and .title != "app-launcher")
+                                  | select(if $m == "free" then (.floating | not) else .floating end)
+                                  | "dispatch " + (if $m == "free" then "setfloating" else "settiled" end) + " address:" + .address ]
+                            | join(" ; ")')
+                        [ -n "$b" ] && hyprctl --batch "$b" >/dev/null
+                    fi
+                    echo "$1" ;;
+                *) die "usage: sakura window style tiling|free" ;;
+            esac ;;
+        *) die "usage: sakura window minimize|restore|maximize|close|menu|click|style" ;;
+    esac
+}
+
 cmd_help() {
     cat <<'H'
 sakura — Sakura control
@@ -2371,6 +2502,8 @@ sakura — Sakura control
   sakura rebuild-status           last rebuild result (JSON)
   sakura log [lines]              last rebuild/rollback log
   sakura widgets edit|add|remove|get   desktop widgets (Super+Shift+W to edit)
+  sakura window minimize|restore|maximize|close|menu
+  sakura window style tiling|free      how windows behave (free = like Windows)
   sakura style list|apply|save|export|import|delete   one-click looks
   sakura cursor list|set|size|color|import|remove     your mouse cursor
   sakura setup [open|done]        the first-login setup wizard
@@ -2430,6 +2563,7 @@ case "${1:-help}" in
     setup)          shift; cmd_setup "$@" ;;
     style|styles)   shift; cmd_style "$@" ;;
     widgets|widget) shift; cmd_widgets "$@" ;;
+    window|windows) shift; cmd_window "$@" ;;
     media)          cmd_media ;;
     lyrics)         shift; cmd_lyrics "$@" ;;
     weather)        shift; cmd_weather "$@" ;;
