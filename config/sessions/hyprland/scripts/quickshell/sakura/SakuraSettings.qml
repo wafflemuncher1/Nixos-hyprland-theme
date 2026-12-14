@@ -1153,6 +1153,7 @@ Item {
     Timer { interval: 60000; running: window.tab === window.pHome; repeat: true; onTriggered: window.refreshSys() }
     Timer { interval: 30000; running: window.tab === window.pMarkets; repeat: true; triggeredOnStart: true; onTriggered: window.refreshMarkets() }
     Component.onCompleted: {
+        console.info("sakura-timing settings-ready " + Date.now());
         if (widgetArg !== "") goTo(widgetArg);
         activeMode = pageKeys[tab];
         refreshSys(); refreshProfile(); refreshLook(); refreshUi();
@@ -1182,13 +1183,13 @@ Item {
     property real introMain: 0
     property real introContent: 0
     property real orbit: 0
-    NumberAnimation on orbit { from: 0; to: Math.PI * 2; duration: 90000; loops: Animation.Infinite; running: true }
+    NumberAnimation on orbit { from: 0; to: Math.PI * 2; duration: 90000; loops: Animation.Infinite; running: false /* still: a full-window redraw every frame for a 90 s drift */ }
     ParallelAnimation {
         running: true
-        NumberAnimation { target: window; property: "introMain"; from: 0; to: 1.0; duration: 800; easing.type: Easing.OutExpo }
+        NumberAnimation { target: window; property: "introMain"; from: 0; to: 1.0; duration: 260; easing.type: Easing.OutCubic }
         SequentialAnimation {
-            PauseAnimation { duration: 150 }
-            NumberAnimation { target: window; property: "introContent"; from: 0; to: 1.0; duration: 700; easing.type: Easing.OutExpo }
+            PauseAnimation { duration: 40 }
+            NumberAnimation { target: window; property: "introContent"; from: 0; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
         }
     }
 
