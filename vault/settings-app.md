@@ -6,7 +6,7 @@ tags: [sakura, qml, settings]
 
 # Settings app
 
-File: `config/sessions/hyprland/scripts/quickshell/sakura/SakuraSettings.qml` (one big file, about 4,000+ lines). Opened with `sakura open [page]` or from search.
+File: `config/sessions/hyprland/scripts/quickshell/sakura/SakuraSettings.qml` (one big file, about 6,300 lines). Opened with `sakura open [page]` or from search.
 
 ## Pages
 
