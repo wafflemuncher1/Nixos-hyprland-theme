@@ -5,10 +5,10 @@
 // options, × to remove, + Add widget, Done (or Esc).
 // Also draws every Sakura right-click menu: the desktop (right-click the
 // wallpaper), windows (Super + right-click, via `sakura window menu`) and the
-// dock. Others open one with: qs -p <this file> ipc call menu show '<json>'
-//   {x, y (screen coords), place: cursor|above|left|right, title,
-//    items: [{t, icon, run: [argv] or runs: [[argv], ...], danger}, {sep: true},
-//            {row, chips: [{t, on, run}]}]}
+// dock. The menu format is described next to IpcHandler below.
+// NOTE: no curly braces above the imports, not even in comments. Quickshell
+// stops reading imports at the first line with one, and then the widget
+// types can't be found ("NotesWidget is not a type").
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -66,6 +66,10 @@ Scope {
 
     // ------------------------------------------------------------- right-click menus
     property var menu: null
+    // Open one from anywhere: qs -p <this file> ipc call menu show '<json>'
+    //   {x, y (screen coords), place: cursor|above|left|right, title,
+    //    items: [{t, icon, run: [argv] or runs: [[argv], ...], danger, on, dim}, {sep: true},
+    //            {row, chips: [{t, on, run}]}]}
     IpcHandler {
         target: "menu"
         function show(spec: string): void { try { root.openMenu(JSON.parse(spec)); } catch (e) {} }
